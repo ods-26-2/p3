@@ -1,0 +1,170 @@
+=== Verificacao ODS | 30/11/2026 09:57:08 | broker 34.66.235.91:9093 ===
+Legenda: CERTO = confirmado | ERRO = problema real, com a acao sugerida | ATENCAO = confira | info = so informacao
+
+## 0. Kafka da nuvem
+[ CERTO    ] broker 34.66.235.91:9093 alcancavel desde esta maquina
+
+## 1. Conteineres: de pe, sem reinicio, sem falta de memoria
+[ info     ] a1-db-1: terminou normalmente (codigo 0), e o esperado para os *-kafka-topicos
+[ info     ] a8-mysql: terminou normalmente (codigo 0), e o esperado para os *-kafka-topicos
+[ CERTO    ] kafka: rodando ha 84h, sem reinicios
+[ info     ] ods-i5-kafka-topicos-1: terminou normalmente (codigo 0), e o esperado para os *-kafka-topicos
+[ CERTO    ] ods-inf_a1-i8-1: rodando ha 61h, sem reinicios
+[ info     ] ods-inf_a1-kafka-topicos-1: terminou normalmente (codigo 0), e o esperado para os *-kafka-topicos
+[ CERTO    ] ods-inf_a2-i6-1: rodando ha 70h, sem reinicios
+[ info     ] ods-inf_a2-kafka-topicos-1: terminou normalmente (codigo 0), e o esperado para os *-kafka-topicos
+[ CERTO    ] ods-inf_a4-i1-1: rodando ha 81h, sem reinicios
+[ CERTO    ] ods-inf_a4-i2-1: rodando ha 81h, sem reinicios
+[ info     ] ods-inf_a4-kafka-topicos-1: terminou normalmente (codigo 0), e o esperado para os *-kafka-topicos
+[ CERTO    ] ods-inf_a8-i7-1: rodando ha 60h, sem reinicios
+[ info     ] ods-inf_a8-kafka-topicos-1: terminou normalmente (codigo 0), e o esperado para os *-kafka-topicos
+[ CERTO    ] ods-inf-i9-1: rodando ha 60h, sem reinicios
+[ info     ] ods-inf-kafka-topicos-1: terminou normalmente (codigo 0), e o esperado para os *-kafka-topicos
+
+## 2. Codigo de cada I: o commit da imagem em uso bate com o git mais atual?
+[ CERTO    ] I8: ATUAL | imagem 051851f = origin/main 051851f
+[ CERTO    ] I6: ATUAL | imagem 89143c9 = origin/main 89143c9
+[ CERTO    ] I1: ATUAL | imagem 3b2a9cc = origin/develop 3b2a9cc
+[ CERTO    ] I2: ATUAL | imagem 5f4957c = origin/main 5f4957c
+[ CERTO    ] I7: ATUAL | imagem 9e24056 = origin/development 9e24056
+[ CERTO    ] I9: ATUAL | imagem 249ac83 = origin/main 249ac83
+[ info     ] I3, I4 e I5 nao aparecem se nao estiverem rodando (I3 e sob demanda; I4 e I5 estao fora da build)
+[ info     ] limite: a etiqueta diz de qual commit a imagem foi construida; nao prova que ninguem mexeu em arquivos dentro do container
+
+## 3. Quem esta conectado ao Kafka e se esta em dia
+LAG = mensagens que ja estao no topico e o consumidor ainda nao leu.
+  lag 0 = em dia | lag pequeno e estavel = normal | lag crescendo = consumidor lento ou travado
+[ info     ] IP da Jetson visto pelo broker: 200.17.66.56 (descoberto pelo grupo ods-i1-inf-a4)
+STATUS       GRUPO                      TOPICO                               ORIGEM                 SITUACAO
+[ CERTO ]    a2-controle-acesso         ods.i6.code_read                     nuvem 35.188.217.4     em dia, lag 0
+[ ATENCAO ]  a2-controle-acesso         ods.s4.clip                          -                      ninguem conectado agora (grupo parado ou antigo)
+[ CERTO ]    A4-ee4a9b02                ods.i2.tracks                        nuvem 34.16.98.10      conectado (sem offset gravado: lag nao medido)
+[ CERTO ]    A4-ee4a9b02                ods.i3.calibration                   nuvem 34.16.98.10      conectado (sem offset gravado: lag nao medido)
+[ CERTO ]    A4-ee4a9b02                ods.s1.position                      nuvem 34.16.98.10      conectado (sem offset gravado: lag nao medido)
+[ CERTO ]    A4-ee4a9b02                ods.s4.clip                          nuvem 34.16.98.10      conectado (sem offset gravado: lag nao medido)
+[ CERTO ]    A4-ee4a9b02                ods.session.started                  nuvem 34.16.98.10      conectado (sem offset gravado: lag nao medido)
+[ CERTO ]    A5-backend                 ods.i3.calibration                   nuvem 136.111.254.249  em dia, lag 0
+[ CERTO ]    A5-backend                 ods.s2.rules.reply                   nuvem 136.111.254.249  conectado (sem offset gravado: lag nao medido)
+[ CERTO ]    A5-backend                 ods.s3.alert                         nuvem 136.111.254.249  em dia, lag 0
+[ CERTO ]    A5-backend                 ods.s3.alert_action.reply            nuvem 136.111.254.249  em dia, lag 0
+[ CERTO ]    A5-backend                 ods.s3.alert.reply                   nuvem 136.111.254.249  em dia, lag 0
+[ CERTO ]    A5-backend                 ods.s3.alerts.reply                  nuvem 136.111.254.249  em dia, lag 0
+[ CERTO ]    A5-backend                 ods.s4.clip                          nuvem 136.111.254.249  em dia, lag 0
+[ CERTO ]    A5-backend                 ods.s4.clip.query.reply              nuvem 136.111.254.249  conectado (sem offset gravado: lag nao medido)
+[ CERTO ]    A5-backend                 ods.session.started                  nuvem 136.111.254.249  em dia, lag 0
+[ ATENCAO ]  A5-backend-teste-local     ods.s3.alerts.reply                  -                      ninguem conectado agora (grupo parado ou antigo)
+[ ATENCAO ]  A5-backend-teste-local     ods.s4.clip.query.reply              -                      ninguem conectado agora (grupo parado ou antigo)
+[ ATENCAO ]  a7-varejo-nlu              ods.i5.transcript                    -                      ninguem conectado agora (grupo parado ou antigo)
+[ CERTO ]    A8-acesso                  ods.i7.plate_read                    nuvem 34.95.227.33     em dia, lag 0
+[ CERTO ]    grupo-p6-listener          ods.p6.record.command                nuvem 104.198.205.23   em dia, lag 0
+[ CERTO ]    grupo-p6-listener          ods.p6.recordings.query              nuvem 104.198.205.23   em dia, lag 0
+[ CERTO ]    grupo-p6-listener          ods.p6.replay.command                nuvem 104.198.205.23   em dia, lag 0
+[ CERTO ]    I2-a5fd829d                ods.i1.detections                    Jetson                 conectado (sem offset gravado: lag nao medido)
+[ ATENCAO ]  i5-transcritor             ods.p5.audio_chunk                   -                      ninguem conectado agora (grupo parado ou antigo)
+[ CERTO ]    I9-inf.artifacts           ods.artifact.published               Jetson                 conectado (sem offset gravado: lag nao medido)
+[ CERTO ]    I9-inf.calibration         ods.i3.calibration                   Jetson                 conectado (sem offset gravado: lag nao medido)
+[ CERTO ]    I9-inf                     ods.i1.detections                    Jetson                 em dia, lag 0
+[ CERTO ]    ods-i1-inf-a4              ods.i1.command                       Jetson                 em dia, lag 1
+[ ATENCAO ]  ods-i1-inf-restrita        ods.i1.command                       -                      ninguem conectado agora (grupo parado ou antigo)
+[ CERTO ]    ods-i9.artifacts           ods.artifact.published               nuvem 136.119.206.46   conectado (sem offset gravado: lag nao medido)
+[ CERTO ]    ods-i9.calibration         ods.i3.calibration                   nuvem 136.119.206.46   conectado (sem offset gravado: lag nao medido)
+[ CERTO ]    ods-i9                     ods.i1.detections                    nuvem 136.119.206.46   em dia, lag 0
+[ CERTO ]    S1-zonas-a4                ods.artifact.published               nuvem 34.39.167.179    em dia, lag 0
+[ CERTO ]    S1-zonas-a4                ods.i2.tracks                        nuvem 34.39.167.179    em dia, lag 0
+[ CERTO ]    S1-zonas-a4                ods.i3.calibration                   nuvem 34.39.167.179    em dia, lag 0
+[ CERTO ]    S1-zonas-a4                ods.session.started                  nuvem 34.39.167.179    em dia, lag 0
+[ CERTO ]    S1-zonas-zones-quadra-inv1 ods.artifact.published               nuvem 34.16.98.10      em dia, lag 0
+[ CERTO ]    S1-zonas-zones-quadra-inv1 ods.i2.tracks                        nuvem 34.16.98.10      em dia, lag 0
+[ CERTO ]    S1-zonas-zones-quadra-inv1 ods.i3.calibration                   nuvem 34.16.98.10      em dia, lag 0
+[ CERTO ]    S1-zonas-zones-quadra-inv1 ods.session.started                  nuvem 34.16.98.10      em dia, lag 0
+[ CERTO ]    S3-alertas                 ods.s2.event                         nuvem 34.27.68.13      conectado (sem offset gravado: lag nao medido)
+[ CERTO ]    S3-alertas                 ods.s3.alert_action.command          nuvem 34.27.68.13      em dia, lag 0
+[ CERTO ]    S3-alertas                 ods.s3.alert.command                 nuvem 34.27.68.13      em dia, lag 0
+[ CERTO ]    S3-alertas                 ods.s3.alerts.query                  nuvem 34.27.68.13      em dia, lag 0
+[ CERTO ]    S3-alertas                 ods.s4.clip                          nuvem 34.27.68.13      em dia, lag 0
+[ CERTO ]    s4-media-evidence          ods.s2.event                         nuvem 34.46.113.131    conectado (sem offset gravado: lag nao medido)
+[ CERTO ]    s4-media-evidence          ods.s4.capture.command               nuvem 34.46.113.131    em dia, lag 0
+[ CERTO ]    s4-media-evidence          ods.s4.clip.query                    nuvem 34.46.113.131    em dia, lag 0
+[ CERTO ]    s4-media-evidence          ods.session.started                  nuvem 34.46.113.131    em dia, lag 0
+[ CERTO ]    S5-metricas                ods.artifact.published               nuvem 34.46.113.131    em dia, lag 0
+[ CERTO ]    S5-metricas                ods.i3.calibration                   nuvem 34.46.113.131    em dia, lag 0
+[ CERTO ]    S5-metricas                ods.p6.replay.state                  nuvem 34.46.113.131    em dia, lag 0
+[ CERTO ]    S5-metricas                ods.s1.position                      nuvem 34.46.113.131    em dia, lag 0
+[ CERTO ]    S5-metricas                ods.s1.zone_occupancy                nuvem 34.46.113.131    em dia, lag 0
+[ CERTO ]    S5-metricas                ods.s1.zone_transition               nuvem 34.46.113.131    em dia, lag 0
+[ CERTO ]    S5-metricas                ods.s2.entity                        nuvem 34.46.113.131    conectado (sem offset gravado: lag nao medido)
+[ CERTO ]    S5-metricas                ods.s2.event                         nuvem 34.46.113.131    conectado (sem offset gravado: lag nao medido)
+[ CERTO ]    S5-metricas                ods.session.started                  nuvem 34.46.113.131    em dia, lag 0
+[ CERTO ]    VER-1-A1-Consumer          ods.industria.defeito_classificado   nuvem 34.95.237.94     em dia, lag 0
+(grupos 'grupo-teste-*' e 'leitor-*' omitidos; grupo parado costuma ser sobra de teste antigo)
+
+## 4. Mapa: cada topico e quem esta lendo agora
+ods.artifact.published               <- I9-inf.artifacts(Jetson), ods-i9.artifacts(nuvem), S1-zonas-a4(nuvem), S1-zonas-zones-quadra-inv1(nuvem), S5-metricas(nuvem)
+ods.i1.command                       <- ods-i1-inf-a4(Jetson)
+ods.i1.detections                    <- I2-a5fd829d(Jetson), I9-inf(Jetson), ods-i9(nuvem)
+ods.i2.tracks                        <- A4-ee4a9b02(nuvem), S1-zonas-a4(nuvem), S1-zonas-zones-quadra-inv1(nuvem)
+ods.i3.calibration                   <- A4-ee4a9b02(nuvem), A5-backend(nuvem), I9-inf.calibration(Jetson), ods-i9.calibration(nuvem), S1-zonas-a4(nuvem), S1-zonas-zones-quadra-inv1(nuvem), S5-metricas(nuvem)
+ods.i6.code_read                     <- a2-controle-acesso(nuvem)
+ods.i7.plate_read                    <- A8-acesso(nuvem)
+ods.industria.defeito_classificado   <- VER-1-A1-Consumer(nuvem)
+ods.p6.record.command                <- grupo-p6-listener(nuvem)
+ods.p6.recordings.query              <- grupo-p6-listener(nuvem)
+ods.p6.replay.command                <- grupo-p6-listener(nuvem)
+ods.p6.replay.state                  <- S5-metricas(nuvem)
+ods.s1.position                      <- A4-ee4a9b02(nuvem), S5-metricas(nuvem)
+ods.s1.zone_occupancy                <- S5-metricas(nuvem)
+ods.s1.zone_transition               <- S5-metricas(nuvem)
+ods.s2.entity                        <- S5-metricas(nuvem)
+ods.s2.event                         <- S3-alertas(nuvem), s4-media-evidence(nuvem), S5-metricas(nuvem)
+ods.s2.rules.reply                   <- A5-backend(nuvem)
+ods.s3.alert                         <- A5-backend(nuvem)
+ods.s3.alert_action.command          <- S3-alertas(nuvem)
+ods.s3.alert_action.reply            <- A5-backend(nuvem)
+ods.s3.alert.command                 <- S3-alertas(nuvem)
+ods.s3.alert.reply                   <- A5-backend(nuvem)
+ods.s3.alerts.query                  <- S3-alertas(nuvem)
+ods.s3.alerts.reply                  <- A5-backend(nuvem)
+ods.s4.capture.command               <- s4-media-evidence(nuvem)
+ods.s4.clip                          <- A4-ee4a9b02(nuvem), A5-backend(nuvem)
+ods.s4.clip.query.reply              <- A5-backend(nuvem)
+ods.s4.clip.query                    <- s4-media-evidence(nuvem)
+ods.s4.clip                          <- S3-alertas(nuvem)
+ods.session.started                  <- A4-ee4a9b02(nuvem), A5-backend(nuvem), S1-zonas-a4(nuvem), S1-zonas-zones-quadra-inv1(nuvem), s4-media-evidence(nuvem), S5-metricas(nuvem)
+[ ATENCAO  ] 2 grupos de I9 lendo ods.i1.detections ao mesmo tempo: pode haver um I9 duplicado
+             -> o que fazer: veja a origem de cada um na secao 3; o que nao for da Jetson e de outra equipe (pergunte a VER-3)
+
+## 5. Trafego: os topicos estao recebendo mensagens? (janela de 70s)
+O Kafka nao diz quem publica; inferimos pelo container de pe e pelo crescimento do topico.
+medindo por mais 31s...
+[ info     ] ods.i1.command                       dono nuvem  +4 mensagens
+[ info     ] ods.i1.detections                    dono I1     +0 mensagens  (normal sem sessao ou fora da build)
+[ info     ] ods.i2.tracks                        dono I2     +0 mensagens  (normal sem sessao ou fora da build)
+[ info     ] ods.i3.calibration                   dono I3     +0 mensagens  (normal sem sessao ou fora da build)
+[ info     ] ods.i4.facial_marker                 dono ?      +0 mensagens  (normal sem sessao ou fora da build)
+[ info     ] ods.i4.keypoints                     dono ?      +0 mensagens  (normal sem sessao ou fora da build)
+[ info     ] ods.i4.sign                          dono ?      +0 mensagens  (normal sem sessao ou fora da build)
+[ info     ] ods.i5.transcript                    dono ?      +0 mensagens  (normal sem sessao ou fora da build)
+[ CERTO    ] ods.i6.code_read                     dono I6     +4 mensagens  (container i6 publicando)
+[ CERTO    ] ods.i6.image_analysis                dono I6     +348 mensagens  (container i6 publicando)
+[ CERTO    ] ods.i7.plate_read                    dono I7     +14 mensagens  (container i7 publicando)
+[ info     ] ods.i9.ppe_compliance                dono I9     +0 mensagens  (normal sem sessao ou fora da build)
+[ CERTO    ] ods.industria.defeito_classificado   dono I8     +8 mensagens  (container i8 publicando)
+
+## Mensagens das ferramentas (primeiras linhas)
+     15 
+      1 Consumer group 'ods-i1-inf-restrita' has no active members.
+      1 Consumer group 'leitor-rep-73021eb8-3f0d-41e8-9cd5-21f57cfcf249' has no active members.
+      1 Consumer group 'leitor-9c86bbc5-bac3-47b1-b476-99a82e770ef6' has no active members.
+      1 Consumer group 'i5-transcritor' has no active members.
+      1 Consumer group 'grupo-teste-f6e9159e-c0af-4c62-91ea-34ec549f1e47' has no active members.
+      1 Consumer group 'grupo-teste-a86db061-8e16-47a3-b606-d7eb2258ea0a' has no active members.
+      1 Consumer group 'grupo-teste-a1ab735a-c664-495b-b249-4390df057689' has no active members.
+
+================ RESUMO ================
+CERTO: 72   ERRO: 0   ATENCAO: 7
+
+Pontos de atencao:
+  - 6 grupo(s) de consumo parados ou atrasados (veja a secao 3)
+  - 2 grupos de I9 lendo ods.i1.detections ao mesmo tempo: pode haver um I9 duplicado  ->  veja a origem de cada um na secao 3; o que nao for da Jetson e de outra equipe (pergunte a VER-3)
+
+Saida gravada em: /opt/ods/p3/evidencias/comunicacao-2026-11-30_0957.txt
