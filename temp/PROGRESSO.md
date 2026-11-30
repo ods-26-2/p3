@@ -2,10 +2,10 @@
 
 ## Estado atual
 - Aplicação em foco: inf sobre as builds da nuvem (inf_a4, inf_a1, inf_a2, inf_a8); I4 e I5 fora
-- Fase: script commitado (27/11 noite); não rodado na placa
-- Último resultado: regra da branch mais apta aplicada (só o I7 mudou: development 9e24056 na inf_a8; compila e o evento passa no validar_i7.py, notebook); situacao_componentes.md §4 com os A's prontos (A8, A4 validadas; A2, A1 em teoria; A5, A3, A6, A7 não)
-- Próximo passo: na placa: git pull, ./ods.sh trocar inf (constrói I9 249ac83 e I7 9e24056, ~1,9 GB: df -h / antes), ./inf.sh testar, ./inf_a8.sh testar, testar-inf-repos.sh
-- Bloqueios / perguntas abertas ao usuário: recados novos (MOD-1, VER-4, SIS-2/P5, VER-2, VER-3, INV-2, VER-5); builds/a2 com alterações antigas sem commit (deixadas fora do commit); chave AES do A2 da nuvem
+- Fase: validado na Jetson (28/11, Kafka da nuvem)
+- Último resultado: inf 8/0/2, inf_a8 5/0/0 (I7 9e24056), inf_a2 5/0/0, inf_a1 3/0/0; tudo running, 0 reinícios; evidências versionadas; situacao_componentes.md, journal e CLAUDE.md atualizados (sem commit)
+- Próximo passo: commit (se o usuário pedir); na placa liberar disco (ods-i9:8ae3933, ods-i7-gpu:1441bbb, volumes ods-inf_i7-*) e rodar validacao/inf/testar-inf-repos.sh; escrever os recados às equipes
+- Bloqueios / perguntas abertas ao usuário: disco 4,8 GB (92%); chave AES do A2 da nuvem; quem publica ods.p5.audio_chunk; i6.image_analysis cresce sem parar; builds/a2 com alterações antigas sem commit
 - Continuidade: journal.md (raiz) = retrato do projeto, atualizar a cada pedido; situacao_componentes.md (raiz) = estado por componente da inf.
 
 ## Registro
@@ -494,3 +494,14 @@
 - A's (código de 27/11): A8 develop consome i7.plate_read; A4 main c280dea pede i1.command e lê i3/s1; A2 main lê i6.code_read, chave padrão "a"*32 via A2_AES_KEY; A1 lê defeito_classificado; A5 lê s2/s3 + i3.calibration; A3 dev lê s1/s2/s3; A6 lê i4.*; A7 cdaf316 lê i5.transcript.
 - Commit: só os arquivos do P3 desta frente; builds/a2 e validacao/a2 (alterações antigas) ficaram de fora.
 
+### 2026-11-27 (noite) — placa: trocar inf e status
+- Resultado (usuário): ods-inf-i9 249ac83 construída e de pé; inf_a4 (i1, i2), inf_a2 (i6), inf_a8 (i7), inf_a1 (i8) running, 0 reinícios. RAM disponível 2637 MB. Disco 4,8 GB livres (92%).
+- Próximo: conferir a imagem do i7 (9e24056?), docker builder prune -af, testar inf / inf_a8 / inf_a2 / inf_a1; remover órfãs (ods-i9:8ae3933, ods-i7-gpu:1441bbb) se o usuário quiser.
+
+
+### 2026-11-28 12:10 — placa: todos os testes da inf e das inf_aX
+- Resultado (usuário, ods-pc, Kafka da nuvem): inf 8/0/2 (T-I4/T-I5 fora); inf_a8 5/0/0 com o I7 9e24056 (-fp16, 9 placas, 0,1 s, 933 voltas sem reinício); inf_a2 5/0/0 (1ª vez na placa; QR válido até 27/12/2026, chave de teste); inf_a1 3/0/0 (1ª vez; 4/4 no validador do A1). Status: tudo running, 0 reinícios, i9 up 15 h; RAM 2,5 GB; disco 4,8 GB (92%).
+- Observações: ods.i6.image_analysis 1,216 milhão (+233 em ~1 min); ods.p5.audio_chunk tem 734 mensagens na nuvem (alguém publica P5 por Kafka, parado durante o teste); ods.i1.command cresce sem teste nosso (A4 da nuvem ou outros); i7 516 MiB.
+- Evidências gravadas em validacao/{inf,inf_a1,inf_a2,inf_a8}/evidencias/.
+- Próximo: atualizar situacao_componentes.md, journal, CLAUDE.md §5; remover órfãs com o usuário.
+- Feito (12:20): situacao_componentes.md (§0 estado na placa, linhas I1–I9, §3 o que falta, §4 A's), journal (§1, §2, §3, §8), CLAUDE.md §5. Sem commit.

@@ -166,7 +166,7 @@ O dono já mudou os listeners três vezes sem aviso. Se uma build parar de conec
 
 ### Build "inf": todas as inferências (24/11/2026; validada na Jetson em 25/11 com o Kafka da placa)
 
-- **Desde 27/11/2026 (tarde; sem commit, não rodado na placa), a `inf` roda SOBRE as builds da nuvem** (decisão do usuário): I1/I2 da `inf_a4`, I8 da `inf_a1`, I6 da `inf_a2`, I7 da `inf_a8`. A `inf` fica só com o `i9` contínuo (`249ac83`, Dockerfile da equipe) e o `i3` sob demanda; `./ods.sh trocar inf` sobe as quatro antes (`base_de` com várias builds); `./inf.sh testar` dispara I1 e I3 e espera, juntos, os tópicos dos contínuos que estão rodando (`INF_ESPERA_NUVEM_S`, 420 s); T-I7 exige `-fp16` no log do i7 da `inf_a8`; `testar-inf-repos.sh` lê imagens e commits das builds da nuvem e roda o `test_i6.py` (R-I6). I4 (`d6a2185`) e I5 (`aabe73b`) atualizados só nos comentários do `inf.env`, fora. Estado por componente: `situacao_componentes.md` (raiz). O texto abaixo descreve o arranjo anterior.
+- **Desde 27/11/2026, a `inf` roda SOBRE as builds da nuvem** (Jetson 28/11, nuvem: `./inf.sh testar` 8/0/2, `validacao/inf/evidencias/aceite-inf-20261128-120314.txt`) (decisão do usuário): I1/I2 da `inf_a4`, I8 da `inf_a1`, I6 da `inf_a2`, I7 da `inf_a8`. A `inf` fica só com o `i9` contínuo (`249ac83`, Dockerfile da equipe) e o `i3` sob demanda; `./ods.sh trocar inf` sobe as quatro antes (`base_de` com várias builds); `./inf.sh testar` dispara I1 e I3 e espera, juntos, os tópicos dos contínuos que estão rodando (`INF_ESPERA_NUVEM_S`, 420 s); T-I7 exige `-fp16` no log do i7 da `inf_a8`; `testar-inf-repos.sh` lê imagens e commits das builds da nuvem e roda o `test_i6.py` (R-I6). I4 (`d6a2185`) e I5 (`aabe73b`) atualizados só nos comentários do `inf.env`, fora. Estado por componente: `situacao_componentes.md` (raiz). O texto abaixo descreve o arranjo anterior.
 
 - `builds/inf/` (projeto `ods-inf`): **sem `i1` nem `i2` próprios desde 27/11/2026** (decisão do usuário): usa os da `inf_a4` (pede ao I1 dela por `ods.i1.command`, `./inf.sh i1 [EQUIPE] [QUADROS]`, com `"source": "/videos-p3/<EQUIPE>.mp4"` quando o vídeo do P3 existe; recusa subir se o broker do I1 for outro; avisa se o I1 permanente estiver de pé). `./ods.sh trocar inf` mantém e sobe a `inf_a4` antes (`base_de`; `limpar.sh --manter` aceita várias builds). **Atenção:** `./ods.sh trocar <outra app>` derruba a `inf_a4` e deixa o A4 da nuvem sem detecções. Commits desde 27/11: I2 `5f4957c`, I3 `0a7f944`, I6 `89143c9` (imagem nova, também lê o P4 por SHM; aqui no modo teste). **I4 fora desde 27/11** (decisão do usuário; comentado como o I5): as imagens `ods-i4*` já construídas não saem com o `limpar.sh`. **Jetson 27/11/2026, Kafka da nuvem:** `./inf.sh testar` PASSOU 8, FALHOU 0, AVISO 2 (T-I4/T-I5, fora) — `validacao/inf/evidencias/aceite-inf-20261127-005013.txt`; I7 `-fp16`, I1 sem reinício.
 - Contínuos: `i2`, `i4-server` + `i4` (Libras ao vivo; servidor websocket 18080 em `127.0.0.1`), `i5` **fora desde 24/11** (comentado no compose a pedido do usuário, que tem build própria do I5 na placa; a imagem `ods-i5-cpu` sai), `i6` (vídeo de QR gerado pelo P3 em `VIDEO_DIR/inf-qr.mp4`), `i9`. Sob demanda: `i3` (quadra do A4, `--registro` em volume), `i4-video`, `i5-audio`, `i7` (`--video`; **detector na GPU** desde 24/11: imagem do P3 `ods-i7-gpu` na base `l4t-tensorrt` do I1, P2 0.2.0a1 [trt], lê a engine `app-plates-1.0.0` do I1 — mesmo ONNX, sha256 `b698a519…`; OCR em CPU; T-I7 exige `artifact_version` `-fp16`), `i8` (mocks 2.0).
@@ -188,7 +188,7 @@ O dono já mudou os listeners três vezes sem aviso. Se uma build parar de conec
 
 ### Build "inf_a8": I7 contínuo para o A8 da nuvem (27/11/2026; Jetson: PASSOU 5/0/0 na nuvem)
 
-- **Projeto e serviço:** `builds/inf_a8/` (projeto `ods-inf_a8`) sobe só o `i7` contínuo. Desde 27/11 (noite; sem rodar na placa) usa o I7 `development` `9e24056` (contém a `main` `1441bbb`; valida o contrato antes de publicar; `SALVAR_MOSAICOS=publicados`): imagem nova `ods-i7-gpu:9e24056…` a construir. A `inf` não tem mais I7. A engine `app-plates-1.0.0` é a da `inf_a4`.
+- **Projeto e serviço:** `builds/inf_a8/` (projeto `ods-inf_a8`) sobe só o `i7` contínuo. Desde 27/11 usa o I7 `development` `9e24056` (Jetson 28/11: 5/0/0, `aceite-inf_a8-20261128-120413.txt`) (contém a `main` `1441bbb`; valida o contrato antes de publicar; `SALVAR_MOSAICOS=publicados`). A `inf` não tem mais I7. A engine `app-plates-1.0.0` é a da `inf_a4`.
 - **Entrada:** lê o `cam0.mp4` de `/var/lib/ods/videos` (só leitura, `create_host_path: false`) em laço. Não usa o `VER5.mp4` da SIS-2: as placas dele não são brasileiras, e o I7 descartou todas como "Inválida" na placa em 27/11. A câmera real do P4 não funciona. Segue com pausa de `I7_PAUSA_S`. O laço está no comando do compose: se o I7 falhar, o container sai e o Docker reinicia.
 - **Ritmo:** com `I7_TEMPO_REAL=sim`, o `i7_continuo.py` (do P3) faz o I7 ler no ritmo do vídeo. Ele troca o `cv2.VideoCapture` e roda o script do I7 por `runpy`, sem editar o código.
 - **Saída:** `source_id` `cam-entrada` (a cancela do A8 só aceita `cam-entrada` e `cam-saida`), no Kafka da nuvem.
@@ -199,16 +199,16 @@ O dono já mudou os listeners três vezes sem aviso. Se uma build parar de conec
 - **Testes:** `./inf_a8.sh testar` (T-I7C, T-I7, T-I7G, T-I7T, T-C1, com o `validar_evento` do I7 dentro da imagem). Guardar e subir pelo notebook com `guardar-no-notebook.sh` e `subir-do-notebook.sh`. Guia: `validacao/inf_a8/GUIA-BUILD-INF-A8.md`.
 - **Jetson 27/11, Kafka da nuvem, `cam0.mp4`:** `./inf_a8.sh testar` PASSOU 5/0/0 (9 placas válidas, `-fp16`, captura→publicação 0,1 s, RAM 3,8 GB livres) — `validacao/inf_a8/evidencias/aceite-inf_a8-20261127-020650.txt`. O 1º teste, com o VER5.mp4, não publicou nada (placas estrangeiras).
 
-### Build "inf_a1": I8 contínuo para o A1 da nuvem (27/11/2026; ainda não rodada na Jetson)
+### Build "inf_a1": I8 contínuo para o A1 da nuvem (27/11/2026; Jetson 28/11: PASSOU 3/0/0 na nuvem)
 
 - **Projeto e serviço:** `builds/inf_a1/` (projeto `ods-inf_a1`) sobe só o `i8` contínuo. A imagem `ods-i8-publisher:051851f` é a mesma da `inf` e do `a1`.
 - **O que publica:** o comando faz um laço que roda o `comum/i8/publicar_exemplos.py` (publicador oficial do I8 com os 4 eventos de exemplo dele) a cada `I8_INTERVALO_S` (60 s), em `ods.industria.defeito_classificado` 2.0. Os eventos são **SINTÉTICOS** (`artifact_version` `p3-exemplos-i8`): o I8 não tem imagens nem manifesto real (docs do I8, sprint 3).
 - **I1:** VER1 sob demanda pela `inf_a4` (`./inf_a1.sh i1`, `"source": "/videos-p3/VER1.mp4"`).
 - **A1:** fixado em `5d17305`, o mesmo da `inf` e do `a1`, porque o clone `SRC_DIR/a1` é um só. A taxonomia, os schemas e o `contracts.py` são idênticos aos do HEAD `5e0f07e`.
 - **Testes:** `./inf_a1.sh testar` (T-I8C, T-I8, T-C1). O T-C1 usa o validador do consumidor (`backend/contracts.py` do A1) dentro da imagem do I8. Guia: `validacao/inf_a1/GUIA-BUILD-INF-A1.md`.
-- **Validação:** só no notebook. Os 4 eventos passaram no validador do A1 (4/4).
+- **Validação:** Jetson 28/11, Kafka da nuvem: `./inf_a1.sh testar` PASSOU 3/0/0 (4/4 no validador do A1) — `validacao/inf_a1/evidencias/aceite-inf_a1-20261128-120553.txt`.
 
-### Build "inf_a2": I6 contínuo para o A2 da nuvem (27/11/2026; ainda não rodada na Jetson)
+### Build "inf_a2": I6 contínuo para o A2 da nuvem (27/11/2026; Jetson 28/11: PASSOU 5/0/0 na nuvem)
 
 - **Projeto e serviço:** `builds/inf_a2/` (projeto `ods-inf_a2`) sobe só o `i6` contínuo. A imagem `ods-i6:89143c9` é a mesma da `inf`.
 - **Entrada:** em modo teste, o I6 lê em laço o `VIDEO_DIR/a2-qr.mp4`, no ritmo do vídeo (`builds/comum/ritmo_video.py`, do P3). O `source_id` é `cam0`, que o `catracas.json` do A2 liga à `catraca-01`.
@@ -219,7 +219,7 @@ O dono já mudou os listeners três vezes sem aviso. Se uma build parar de conec
   - a chave `A2_AES_KEY` fica no `inf_a2.secrets.env`; sem ele, vale a de teste do A2 (`"a"` × 32);
   - **falta confirmar com a VER-2 qual chave o A2 da nuvem usa.**
 - **Testes:** `./inf_a2.sh testar` (T-I6C, T-I6, T-I6Q com as regras do A2, T-I6T até 2 s, T-C1 com o `validar_evento_i6`). Guia: `validacao/inf_a2/GUIA-BUILD-INF-A2.md`.
-- **Validação:** só no notebook. O código passou pelo `liberar_entrada` do próprio A2, e o vídeo foi lido pelo `pyzbar`. Falta rodar na placa.
+- **Validação:** Jetson 28/11, Kafka da nuvem: `./inf_a2.sh testar` PASSOU 5/0/0 (QR aceito pelas regras do A2, chave de teste) — `validacao/inf_a2/evidencias/aceite-inf_a2-20261128-120509.txt`.
 
 **Tags no p3:** `a8-minimo-v1` (A8 + I7). A cadeia foi validada em 12/11/2026; a tag `a8-cadeia-v1` foi proposta e precisa ser conferida com o usuário.
 

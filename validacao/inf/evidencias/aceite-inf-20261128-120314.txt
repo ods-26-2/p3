@@ -1,0 +1,32 @@
+Teste de aceitação da build inf — 2026-11-28 12:04:08 — ods-pc
+Kafka: 34.66.235.91:9093 · I1: VER3, 150 quadros · memória disponível: 2497 MB → 2684 MB
+
+T-I1   PASSOU  I1 detecções (VER3)              150 mensagens
+T-I1M  PASSOU  I1 sem reinício nem OUT_OF_MEMORY RestartCount 0
+T-I2   PASSOU  I2 trilhas                         150 mensagens
+T-I3   PASSOU  I3 calibração anunciada          artifact.published +1, calibration +1
+T-I4   AVISO   I4 sinais                          I4 fora da build inf (comentado no docker-compose.yml)
+T-I5   AVISO   I5 transcrição                   I5 fora da build inf (comentado no docker-compose.yml)
+T-I6   PASSOU  I6 QR (inf_a2)                     4 leituras
+T-I7   PASSOU  I7 placas (inf_a8, GPU)            9 leituras (app-plates-1.0.0-fp16+cct-s-v2-global)
+T-I8   PASSOU  I8 eventos (inf_a1)                +4 (eventos de exemplo do I8)
+T-I9   PASSOU  I9 conformidade de EPI             300 mensagens
+
+Mensagens por tópico (antes → depois):
+  ods.artifact.published                       18 →       19
+  ods.i1.command                             5069 →     5073
+  ods.i1.detections                         69322 →    69472
+  ods.i2.tracks                             69472 →    69622
+  ods.i3.calibration                            7 →        8
+  ods.i4.facial_marker                          0 →        0
+  ods.i4.keypoints                              0 →        0
+  ods.i4.sign                                   0 →        0
+  ods.i5.transcript                             2 →        2
+  ods.i6.code_read                           7015 →     7019
+  ods.i6.image_analysis                   1216257 →  1216490
+  ods.i7.plate_read                         18826 →    18835
+  ods.i9.ppe_compliance                      1250 →     1550
+  ods.industria.defeito_classificado         7656 →     7660
+  ods.p5.audio_chunk                          734 →      734
+
+Resumo: PASSOU 8, FALHOU 0, AVISO 2
