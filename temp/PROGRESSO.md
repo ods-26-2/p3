@@ -1,10 +1,10 @@
 # Progresso — builds ODS (P3)
 
 ## Estado atual
-- Aplicação em foco: inf sobre as builds da nuvem (inf_a4, inf_a1, inf_a2, inf_a8); I4 e I5 fora
-- Fase: validado na Jetson (28/11, Kafka da nuvem)
+- Aplicação em foco: religar o Docker da placa (disabled após queda de energia de 30/11); a8_min para sexta
+- Fase: a8_min commitada (só bash -n); Docker religado, I7 da inf_a8 de pé (usuário, 01/12)
 - Último resultado: inf 8/0/2, inf_a8 5/0/0 (I7 9e24056), inf_a2 5/0/0, inf_a1 3/0/0; tudo running, 0 reinícios; evidências versionadas; situacao_componentes.md, journal e CLAUDE.md atualizados (sem commit)
-- Próximo passo: commit (se o usuário pedir); na placa liberar disco (ods-i9:8ae3933, ods-i7-gpu:1441bbb, volumes ods-inf_i7-*) e rodar validacao/inf/testar-inf-repos.sh; escrever os recados às equipes
+- Próximo passo: usuário roda systemctl start containerd docker + docker images/ps + docker start kafka; depois git pull e ./ods.sh trocar a8_min (ou só config) na placa
 - Bloqueios / perguntas abertas ao usuário: disco 4,8 GB (92%); chave AES do A2 da nuvem; quem publica ods.p5.audio_chunk; i6.image_analysis cresce sem parar; builds/a2 com alterações antigas sem commit
 - Continuidade: journal.md (raiz) = retrato do projeto, atualizar a cada pedido; situacao_componentes.md (raiz) = estado por componente da inf.
 
@@ -505,3 +505,24 @@
 - Evidências gravadas em validacao/{inf,inf_a1,inf_a2,inf_a8}/evidencias/.
 - Próximo: atualizar situacao_componentes.md, journal, CLAUDE.md §5; remover órfãs com o usuário.
 - Feito (12:20): situacao_componentes.md (§0 estado na placa, linhas I1–I9, §3 o que falta, §4 A's), journal (§1, §2, §3, §8), CLAUDE.md §5. Sem commit.
+- Commit b658358 (30/11): evidências de 28/11, situacao_componentes, journal, CLAUDE.md. Sem push. builds/a2 e validacao/a2 continuam fora.
+
+### 2026-11-30 — correção do usuário: aplicações testadas uma de cada vez
+- O I1 com um modelo por vez não é bloqueio. Conferido no orchestrator.py (develop 3b2a9cc): START sem "source" procura VER3/VER6 em /home/sys2/SIS-2/videos (não há esses vídeos), cai nas fixtures do pacote ou dá FileNotFoundError. Logo, no teste do A5/A3 o P3 pede o I1 com o epi.mp4 (./inf.sh i1 VER3|VER6).
+- Atualizados: situacao_componentes.md (I1, I9, §2, §3, §4, resumo), CLAUDE.md §8 (MOD-1, VER-3), journal (§2, §3, §5.1, §7, §8). Memória: testes-uma-app-por-vez.
+
+### 2026-12-01 12:40 — Docker parado na Jetson
+- Sintoma: `./inf.sh status` → sem /var/run/docker.sock.
+- Diagnóstico (usuário): placa ligada há 14h39 (reinício ~22:00 de 30/11); docker.service, docker.socket e containerd **disabled** e inactive; journal do boot atual sem entradas do docker (não tentou subir); disco 5,9 GB livres (90%), não é disco cheio.
+- Estranho: /var/lib/docker só 1,6 GB (as imagens das builds somavam muito mais) → conferir data-root (/etc/docker/daemon.json) e quem desabilitou (journal do boot anterior, apt history).
+- Próximo: usuário roda a checagem; decidir start (agora) × enable (permanente; afeta outros grupos).
+- 12:50 — daemon.json sem data-root (só runtime nvidia + rotação de log). /var/lib/docker sem overlay2 (tem rootfs/, image/): imagens provavelmente no store do containerd (/var/lib/containerd), o que explica 1,6 GB; /var = 26 GB. Journal volátil: não dá para saber quem desabilitou (sem apt nem bash_history). Próximo: conferir /var/lib/containerd, `systemctl start containerd docker` (sem enable), docker info/images/ps, `docker start kafka`, status das builds.
+
+### 2026-12-01 13:10 — e-mail da VER-5 (I7/A8): análise e decisões
+- Conferido nos repos (clones no scratchpad): I7 main 7cd86d2 = development + merge; diff 9e24056..main só em docs (.md, .env.example). A8 main c2fe14c = develop + merge; f50b5a4..main muda código (camera.js com CNPJ, saída própria, filtro por empresa, Dockerfiles sem root, KAFKA_GROUP_ID configurável). database.sql NÃO é aplicado pelo compose do A8 (passo manual 3.3 do docs/docker.md).
+- Decisões do usuário: (1) inf_a8 mantém I7 9e24056 (código idêntico, sem reconstruir), só registrar equivalência com a main 7cd86d2; (2) NOVA build mínima do A8 (mysql+backend+frontend da main), sem I7 (vem da inf_a8); builds/a8 antiga fica; (3) A8 da placa no Kafka da nuvem com grupo próprio (A8-acesso-jetson).
+- Próximo: ler ods.sh/lib.sh/inf_a8 para o molde; criar a build; atualizar CLAUDE.md §8, situacao_componentes, faltaA8, journal.
+- 13:40 — Feito: builds/a8_min/ (a8_min.env, compose, a8_min.sh com testar T-A1–T-A8/decisoes/log, limpar.sh, preparar-codigo.sh, .secrets.env.exemplo, .local.env.exemplo); ods.sh (base_de a8_min → inf_a8; convive com NUVEM); inf_a8.env (comentários: I7 main 7cd86d2 = 9e24056 em código; A8 main c2fe14c; source_id com CNPJ); CLAUDE.md (§2 branches, §5 a8_min, §6 lição do Docker disabled, §8 VER-5); faltaA8.md (itens 5–14 marcados); situacao_componentes.md; builds/README.md; validacao/a8_min/GUIA-BUILD-A8-MIN.md; journal.
+- Validação: só `bash -n` (ok). `docker compose config` e shellcheck NÃO rodados: notebook sem compose/permissão no Docker; download das ferramentas negado.
+- Próximo: usuário volta com a saída do `systemctl start containerd docker` (imagens presentes?), `docker start kafka`, status das inf*; na placa: `git pull`, `docker compose config` da a8_min e `./ods.sh trocar a8_min` antes de sexta. Responder à VER-5 (I7 parado = Docker desabilitado após a queda).
+- 14:30 — Usuário: Docker religado na placa e I7 da inf_a8 de pé de novo (respondeu à VER-5; perguntou se basta subir o A8 do repo escutando o Kafka da nuvem). Pediu commit da a8_min e passo a passo na Jetson. Commit sem as alterações antigas do builds/a2 e validacao/a2 (seguem fora).

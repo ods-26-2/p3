@@ -45,6 +45,7 @@ cada pedido** (o mais novo em cima em cada seção).
 
 | Data | Pedido | Resultado |
 |---|---|---|
+| 30/11 | Correção: o I1 não precisa atender várias equipes ao mesmo tempo; cada aplicação é testada separadamente | Retirado o "um modelo por vez" como bloqueio (`situacao_componentes.md`, CLAUDE.md §8). O que sobra para A5 e A3: eles não mandam `START`, e a pasta da SIS-2 que o I1 lê não tem vídeo VER3/VER6 (sem `"source"`, cai nas fixtures ou falha). No teste deles, o P3 pede o I1 (`./inf.sh i1 VER3`/`VER6`, com o `epi.mp4`). A5 e A3 passam a "prontos na parte da placa" (A5 ainda sem calibração das câmeras; VER6 não rodado na placa) |
 | 28/11 | Trouxe os 4 testes e o status da placa; listar o que está de pé, o que falta e os A's prontos; atualizar `situacao_componentes.md` | **Tudo de pé, 0 reinícios (Kafka da nuvem):** `inf` 8/0/2 (I4/I5 fora), `inf_a8` 5/0/0 com o I7 `9e24056`, `inf_a2` 5/0/0 e `inf_a1` 3/0/0 (as duas pela 1ª vez na placa). Evidências em `validacao/{inf,inf_a1,inf_a2,inf_a8}/evidencias/`. **A's prontos:** A8, A4, A2, A1 (sintético); não prontos A5, A3, A6, A7. Disco 4,8 GB (92%). Vistos na nuvem: `ods.i6.image_analysis` 1,2 milhão; `ods.p5.audio_chunk` 734 de outra origem; `ods.i1.command` cresce sem o P3 |
 | 27/11 | Trouxe o `./ods.sh trocar inf` e o `./inf.sh status` da placa | **Arranjo novo de pé na placa:** I9 `249ac83` construído e rodando; I1/I2 (`inf_a4`), I6 (`inf_a2`), I7 (`inf_a8`) e I8 (`inf_a1`) rodando, 0 reinícios. RAM disponível 2,6 GB. **Disco 4,8 GB livres (92%), perto do limite de 4 GB.** Falta: conferir se o I7 é o `9e24056`, `docker builder prune -af`, `./inf.sh testar`, `./inf_a8.sh testar`, `./inf_a2.sh testar`, `./inf_a1.sh testar` |
 | 27/11 | Regra: se o código mais apto está numa branch diferente da `main`, a build usa essa branch. Commit e listar no documento os A's prontos, em teoria | Conferidas todas as branches de cada I: só o **I7** tinha branch mais apta (`development` `9e24056`, que contém toda a `main`): a `inf_a8` passou a usá-la (validação do contrato antes de publicar, `SALVAR_MOSAICOS=publicados`); compila e o evento dela passa no `validar_i7.py` (notebook); **imagem nova a construir na placa**. I1 já na `develop`; a `develop` do I6 e a do I8 são mais antigas. Seção 4 do [`situacao_componentes.md`](situacao_componentes.md): **prontas A8 e A4** (validadas na placa), **em teoria A2 e A1** (A1 com eventos sintéticos), **não prontas A5, A3, A6, A7**. Commit feito |
@@ -90,7 +91,7 @@ cada pedido** (o mais novo em cima em cada seção).
    imagem órfã `ods-i9:8ae3933…` e os volumes `ods-inf_i7-*` se faltar disco. As `inf_a1` e `inf_a2`
    sobem pela primeira vez na placa nessa troca, e a `inf_a8` constrói o I7 `9e24056` (~1,9 GB: conferir o disco;
    a `ods-i7-gpu:1441bbb…` sai depois de o `./inf_a8.sh testar` passar).
-0. **Recados novos (§5.1):** MOD-1 (um modelo por vez; A3/A5 sem `START`), VER-4 (P5, Silero, librosa),
+0. **Recados novos (§5.1):** MOD-1 (A3/A5 sem `START`; um modelo por vez não é bloqueio, 30/11), VER-4 (P5, Silero, librosa),
    SIS-2 (P5 sem serviço), VER-2 (socket `/tmp/VER2`), VER-3 (calibração das câmeras do A5), INV-2
    (`pyarrow`/`mediapipe`), VER-5 (mesclar a `development` do I7, que o P3 já usa). Escrever e enviar com o usuário.
 0. **`inf_a8` de pé na placa (27/11):** comprimir e copiar para o notebook (`builds/inf_a8/guardar-no-notebook.sh`, no notebook); trazer o `./inf_a8.sh testar`.
@@ -211,7 +212,7 @@ Tabela completa, com solução sugerida: [`situacao_componentes.md`](situacao_co
 
 | Componente | Falha | Impede subir? |
 |---|---|---|
-| I1 (MOD-1) | Um modelo por vez, e só o A4 pede o I1: o A5 (I9) e o A3 (I2→S1) ficam sem detecções VER3/VER6 contínuas. O `INV1.mp4` (32 s) encerra a sessão do A4, que depois fica sem detecções | Não; impede atender o A3 e o A5 |
+| I1 (MOD-1) | (corrigido em 30/11: um modelo por vez não é bloqueio, os testes são separados) Só o A4 pede o I1: no teste do A5/A3 o P3 pede o VER3/VER6. O `INV1.mp4` (32 s) encerra a sessão do A4, que depois fica sem detecções | Não; impede atender o A3 e o A5 |
 | I3 (INV-1 / VER-3) | O A5 `fe2b9a1` lê `ods.i3.calibration` por câmera, mas ninguém calibrou as câmeras dele | Não |
 | I4 (INV-2) | `d6a2185` (modelo final) sem teto no `pyarrow` (3 testes falham) nem versão do `mediapipe`; o ao vivo só recebe webcam (o `ao_vivo_local.py` não abre arquivo) | Fora da build |
 | I5 (VER-4) | `aabe73b` corrigiu a transcrição falsa (recado de 27/11 atendido), mas precisa de **P5 de pé** (o repo `p5` só tem um script de gravação) e das engines do Whisper; sem torch o VAD cai para energia (sem Silero): 2 testes falham; 2 testes pedem `librosa`, não declarado. Notebook: 30/34 | Fora da build; o P5 impede |
@@ -254,7 +255,7 @@ Tabela completa, com solução sugerida: [`situacao_componentes.md`](situacao_co
 - **VER-4 (I5):** a transcrição falsa saiu no `aabe73b` (27/11); faltam o P5, as engines do Whisper, o
   Silero sem torch e o `librosa` nos requirements (§5.1). O recado de 27/11 (§4.2) já não precisa ser enviado como está.
 - **INV-2 (I4):** `pyarrow` e `mediapipe` sem versão fixa (o `d6a2185`, de 27/11, trouxe o modelo final, mas não fixou as versões).
-- **MOD-1 (I1):** um modelo por vez; o A3 e o A5 ficam sem detecções contínuas (§5.1).
+- **MOD-1 (I1):** o A3 e o A5 não mandam `START` (o P3 pede no teste deles); um modelo por vez não é bloqueio (30/11).
 - **SIS-2 (P5):** sem serviço; bloqueia o I5.
 - **TRA-2 (P6):** não entrega quadros nem grava de verdade.
 - **TRA-1 (B3):** Kafka da turma sem `restart` e sem autenticação; o da nuvem já caiu (23 e 25/11).
@@ -264,6 +265,10 @@ Tabela completa, com solução sugerida: [`situacao_componentes.md`](situacao_co
 
 ## 8. Histórico deste arquivo
 
+- **01/12/2026 (tarde):** Docker religado na placa, I7 da `inf_a8` de pé de novo (usuário respondeu à VER-5); `a8_min` commitada para rodar na Jetson.
+- **01/12/2026:** e-mail da VER-5 analisado (conferido nos repos): I7 e A8 mesclados na `main` (I7 `7cd86d2`, só docs além do `9e24056`, mantido na `inf_a8`; A8 `c2fe14c`); pendências da VER-5 atualizadas (CLAUDE.md §8, `faltaA8.md`, `situacao_componentes.md`); nova build `builds/a8_min` (MySQL, backend e frontend do A8 sobre o I7 da `inf_a8`, Kafka da nuvem com grupo `A8-acesso-jetson`) para sexta; ainda não rodada na placa.
+- **01/12/2026:** Docker parado na Jetson após reinício (~22:00 de 30/11): docker, docker.socket e containerd estão `disabled`; disco 5,9 GB livres. Em diagnóstico (data-root e quem desabilitou).
+- **30/11/2026:** I1 com uma equipe por vez deixa de ser bloqueio; A5/A3 prontos na parte da placa com o P3 disparando o I1.
 - **28/11/2026:** inf e inf_aX validadas na placa (nuvem); evidências; A's prontos atualizados.
 - **27/11/2026 (noite):** regra da branch mais apta (I7 `development` na `inf_a8`); A's prontos em `situacao_componentes.md` §4; commit.
 - **27/11/2026 (tarde):** `inf` sobre as builds da nuvem; revisão sob demanda × contínuo; `situacao_componentes.md`; §5.1.

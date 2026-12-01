@@ -1,0 +1,79 @@
+# ODS — build "a8_min": só a aplicação A8 (VER-5) na Jetson (P3 / SIS-1).
+#
+# O mínimo que o A8 usa (e-mail da VER-5, 01/12/2026; a8 main c2fe14c): MySQL, backend e frontend,
+# como no docker-compose.yml do repositório a8. O backend consome só ods.i7.plate_read, publicado pelo
+# I7 contínuo da build inf_a8 (não há I7 aqui). Zonas, S1, S2, S4, S5 e o rastreio do I1/I2 não fazem
+# parte da aplicação (MUDANCAS_VER5.md do I7, seções 1 a 3).
+#
+# Diferenças em relação ao compose do repositório, todas sem mexer no código da VER-5:
+#   - senhas do banco e JWT no a8_min.secrets.env (o repositório usa root/root e o backend/.env);
+#   - variáveis do backend aqui, no lugar do backend/.env (fora do Git deles);
+#   - database.sql aplicado sozinho na criação do banco (passo 3.3 manual do docs/docker.md; a própria
+#     VER-5 sugere a montagem na seção "Aplicar o database.sql automaticamente");
+#   - grupo Kafka próprio (A8_KAFKA_GROUP_ID): o A8 da nuvem consome o mesmo tópico com "A8-acesso";
+#   - sem container_name (os nomes levam o projeto ods-a8_min) e imagens com o commit na etiqueta.
+name: ods-a8_min
+
+services:
+  a8-mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: a8
+      MYSQL_ROOT_PASSWORD: ${A8_DB_PASSWORD:?defina A8_DB_PASSWORD em a8_min.secrets.env}
+    volumes:
+      - a8-mysql:/var/lib/mysql
+      # Só roda na criação do volume. O database.sql da main já traz a tabela Veiculo_Empresa
+      # (não rodar o migracao-veiculo.sql por cima).
+      - ${SRC_DIR:?defina SRC_DIR}/a8/database.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: &log
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+  a8-backend:
+    build: ${SRC_DIR}/a8/backend
+    image: ods-a8-backend:${A8_REF:?fixe o commit do a8}
+    restart: unless-stopped
+    environment:
+      PORT: 3000
+      DB_HOST: a8-mysql
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASSWORD: ${A8_DB_PASSWORD}
+      DB_NAME: a8
+      JWT_SECRET: ${A8_JWT_SECRET:?defina A8_JWT_SECRET em a8_min.secrets.env}
+      JWT_EXPIRES_IN: 7d
+      KAFKA_ATIVO: "true"
+      KAFKA_BROKER: ${KAFKA_BROKER:?defina KAFKA_BROKER}
+      KAFKA_TOPICO: ods.i7.plate_read
+      KAFKA_GROUP_ID: ${A8_KAFKA_GROUP_ID:?defina A8_KAFKA_GROUP_ID (grupo próprio, não o A8-acesso da nuvem)}
+      KAFKA_DESDE_O_INICIO: "false"
+      # Demais parâmetros com o padrão do código (PLACA_CONFIANCA_MINIMA 0.9, CANCELA_* 10/30/30 s,
+      # CANCELA_DRIVER simulado, FUSO_HORARIO America/Sao_Paulo).
+    ports:
+      - "3000:3000"
+    depends_on:
+      a8-mysql: { condition: service_healthy }
+    logging: *log
+
+  a8-frontend:
+    build: ${SRC_DIR}/a8/frontend
+    image: ods-a8-frontend:${A8_REF}
+    restart: unless-stopped
+    environment:
+      EXPO_PUBLIC_API_URL: http://${JETSON_IP:?defina JETSON_IP}:3000
+      # Para o QR do Expo Go (celular) apontar para a Jetson e não para o IP interno do
+      # container (a8/docs/docker.md, "Celular (Expo Go)"). No navegador não faz diferença.
+      REACT_NATIVE_PACKAGER_HOSTNAME: ${JETSON_IP}
+    ports:
+      - "8081:8081"
+    depends_on: [a8-backend]
+    logging: *log
+
+volumes:
+  a8-mysql: {}

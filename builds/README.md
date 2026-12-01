@@ -94,6 +94,15 @@ Kafka **da nuvem**, onde o A8 (VER-5) consome `ods.i7.plate_read`. Mesma imagem 
 (`ods-i7-gpu:<I7_REF>`) e a engine `app-plates` da `inf_a4`. Convive com a `inf_a4` no `./ods.sh trocar`.
 Guardar no notebook e subir de lá: `./guardar-no-notebook.sh` e `./subir-do-notebook.sh [pasta]` (guia, seção 5).
 
+## Build a8_min: só a aplicação A8 na Jetson (sobre a inf_a8)
+
+| Build | Sobe por padrão | Sob demanda | Testes | Guia |
+|---|---|---|---|---|
+| `a8_min/` | `a8-mysql`, `a8-backend`, `a8-frontend` (A8 `main` `c2fe14c`); a entrada é o I7 da `inf_a8` | `./a8_min.sh decisoes [N]` · `./a8_min.sh log` | `./a8_min.sh testar` (containers, API, Expo, consumidor e grupo no broker, I7 de pé, decisão nova no log) | [`validacao/a8_min/GUIA-BUILD-A8-MIN.md`](../validacao/a8_min/GUIA-BUILD-A8-MIN.md) |
+
+Para a demonstração de sexta (01/12/2026): o mínimo que o A8 usa, sem a cadeia da `a8/`. Kafka **da nuvem**, grupo próprio
+`A8-acesso-jetson` (o A8 da nuvem segue recebendo tudo com `A8-acesso`). `./ods.sh trocar a8_min` sobe a `inf_a8` antes e mantém as builds da nuvem.
+
 ## Estrutura comum
 
 - `comum/lib.sh`: funções de subir/status/parar/limpar usadas pelos `<app>.sh` e `limpar.sh`.
