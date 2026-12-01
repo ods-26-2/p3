@@ -88,6 +88,7 @@ builds/<app>/                      ex.: builds/a8/
 | Kafka da turma | Container **`kafka`** (`confluentinc/cp-kafka:latest`), de **outro grupo**, com `restart: no` e **sem autenticação** |
 | Listeners do Kafka | `INTERNAL localhost:9092` (só fora de containers) · **`PRIVATE 172.18.4.56:9093` (o que as builds usam)** · `EXTERNAL 200.17.66.56:9094` |
 | Clone do p3 | `/opt/ods/p3` (dono `ods:docker`) |
+| **Clone de trabalho do P3 (desde 01/12/2026)** | **`/opt/ods/p3-main`**: worktree da `main` (o `/opt/ods/p3` ficou na branch `provas`, de outra pessoa; não mexer). `git pull` e builds novas daqui. Os `.local.env`, `.secrets.env` e `resultados/` das builds antigas estão só em `/opt/ods/p3`: daqui, subir só a build da vez (`./<app>.sh`), sem `./ods.sh trocar`, que recriaria as outras a partir desta pasta |
 | Código das equipes | `/opt/ods/src/<repo>` (criado pelo `preparar-codigo.sh`) |
 | Dados | `/var/lib/ods/` (artefatos, vídeos, imagens do I7, mídia) |
 
@@ -221,6 +222,30 @@ O dono já mudou os listeners três vezes sem aviso. Se uma build parar de conec
 - **Testes:** `./inf_a2.sh testar` (T-I6C, T-I6, T-I6Q com as regras do A2, T-I6T até 2 s, T-C1 com o `validar_evento_i6`). Guia: `validacao/inf_a2/GUIA-BUILD-INF-A2.md`.
 - **Validação:** Jetson 28/11, Kafka da nuvem: `./inf_a2.sh testar` PASSOU 5/0/0 (QR aceito pelas regras do A2, chave de teste) — `validacao/inf_a2/evidencias/aceite-inf_a2-20261128-120509.txt`.
 
+### Build "inf_i5": I5 contínuo (Whisper na GPU) para o A7 da nuvem (01/12/2026; ainda não rodada na placa)
+
+- **Projeto e serviços:** `builds/inf_i5/` (projeto `ods-inf_i5`, Kafka da nuvem). Sobe `p5-sim` e `i5` contínuos.
+  - `i5`: `main` `aabe73b`, `Dockerfile.jetson` da equipe sem mudança, imagem `ods-i5-gpu:<ref>`.
+  - `p5-sim`: P5 simulado pelo P3 (`p5_sim.py`, na mesma imagem, `ipc: shareable`; o `i5` usa `ipc: service:p5-sim`).
+  - Faz parte da `inf`: `base_de inf` e `NUVEM` no `ods.sh`. É **base opcional** (`BASES_OPCIONAIS`): sem engines, a troca avisa e segue. O `./inf.sh testar` toca o áudio (T-I5; AVISO sem a build) e o `./inf.sh i5` chama o `falar`.
+- **Engines:** `./inf_i5.sh engines [--parar-gpu] [--forcar]`, uma vez.
+  - Roda o `src/whisper_setup.py` do I5 (cópia idêntica do `examples/whisper_setup.py` do P2 `fddf028`) na própria imagem.
+  - Grava `ENGINES_DIR/whisper-small-{encoder,decoder}-1.0.0`. O nome da pasta é `<artifact_id>-<artifact_version>`, e o `p2.load` procura esse nome em `P2_ENGINE_DIR` (conferido no P2 em 01/12).
+  - Confere a carga em `-fp16`, transcreve o `jfk.wav` e apaga os ONNX.
+  - Pede `WHISPER_DISCO_MIN_GB` 8 e `WHISPER_RAM_MIN_MB` 4000. O `--parar-gpu` para os `ods-*` com GPU durante a compilação e os religa no fim.
+- **P5 simulado:** cria `/dev/shm/jetson_audio_stream_raw` uma vez e o mantém aberto, porque o consumidor do I5 não reconecta.
+  - Manda silêncio contínuo, porque o VAD só fecha um lote com silêncio depois da fala.
+  - Toca na fila o que o `./inf_i5.sh falar [ARQUIVO]` põe lá (padrão: `audio4.ogg` da equipe). Envelope `ods.p5.audio_chunk` do B1.
+  - Sem pedido, não toca nada (nada de pedidos falsos ao A7).
+- **Contorno:** o comando chama o `src/pipeline.py` com os argumentos do cenário 1, com `P2_BACKEND=trt` e `/usr/lib/python3.10/dist-packages` no `PYTHONPATH`.
+  - O `run.sh`/`1_principal` fixa `PYTHONPATH=/app`, e o `tensorrt` da base fica fora do caminho padrão.
+  - Sem o contorno, o P2 iria para o ORT, que no 0.2.0a3 quebra com o `onnxruntime` 1.20.1 do I5 (`ort_state.NotFound`, visto no notebook).
+  - `--no-save-json`. `I5_MODO=continuo` (padrão; `wake-word` = cenário 1 com "lexie").
+- **Testes:** `./inf_i5.sh testar` (T-I5C, T-P5S, T-I5V, T-I5, T-I5G `-fp16`, T-I5O, T-C1 com o `validar_envelope_i5` do I5 na imagem). Guia: `validacao/inf_i5/GUIA-BUILD-INF-I5.md`.
+- **Validado só no notebook:** `bash -n`, YAML e interpolação, `pyflakes`.
+  - Simulação com o código real do I5 (`p5_sim.py` → `ShmAudioConsumer` + `RealtimeSpeechPipeline`, P2 falso): 2 áudios seguidos, 2 transcrições, sem reconectar; `validar_i5` 2/2.
+  - **Falta:** `docker compose config`, `shellcheck`, docker simulado, compilação das engines e execução na placa. O disco tinha 4,8 GB em 28/11, menos que os 8 GB que a compilação pede.
+
 ### Build "a8_min": só a aplicação A8 na Jetson (01/12/2026; ainda não rodada na placa)
 
 - **Para a demonstração de sexta** (pedido da VER-5 e decisão do usuário, 01/12): `builds/a8_min/` (projeto `ods-a8_min`) sobe só MySQL, backend e frontend do A8 `main` `c2fe14c`, sem I7 próprio. A entrada é o I7 da `inf_a8`, e `./ods.sh trocar a8_min` sobe a `inf_a8` antes (`base_de`) e mantém as outras builds da nuvem e a `inf`. A `builds/a8` antiga (cadeia inteira) fica como está.
@@ -295,6 +320,7 @@ cd /opt/ods/p3/builds/a8
 - **Arquivos editados à mão na Jetson** quebram o `git pull`. Compare com `git diff origin/main -- <arq>` antes de descartar com `git checkout --`.
 - **`depends_on` só vale no `up`.** Depois de reiniciar a placa, o Docker religa tudo junto, e o Kafka da turma não volta sozinho.
 - **Docker desabilitado no boot (01/12/2026):** depois da queda de energia de 30/11, a placa religou, mas `docker`, `docker.socket` e `containerd` estavam `disabled` (alguém desabilitou; o journal não é persistente). Nada voltou, nem os `unless-stopped`. Conferir com `systemctl is-enabled docker containerd`. Subir: `sudo systemctl start containerd docker`. Reabilitar (`enable`) só depois de combinar com quem desabilitou. O `/var/lib/docker` tem só 1,6 GB e não tem `overlay2`: as imagens devem estar no store do containerd (`/var/lib/containerd`); a confirmar com `docker info` (Storage Driver / driver-type) quando o Docker voltar.
+- **Disco com o containerd (01/12/2026):** as imagens ficam em `/var/lib/containerd` (21 GB). O `du` de `/var/lib/docker/rootfs` mostra ~11 GB, mas são as montagens dos containers rodando, contadas em dobro: use `du -x` (8 KB). Os volumes ficam em `/var/lib/docker/volumes`. Para ver o que dá para remover: `docker system df -v`, e o laço "EM_USO/livre" de `docker images` × `docker ps -a`. Dados de Kafka que não sejam os do container `kafka` rodando podem sair (usuário, 01/12/2026); o volume anônimo `8d30c9ac…` (Kafka antigo) já não existia. Limpeza de 01/12: 4,2 → 12 GB livres.
 - **Componente sem Dockerfile** (P4): use `build.dockerfile_inline` no compose, com contexto no clone.
 - **Memória compartilhada P4 → I1:** volume nomeado montado em `/tmp` nos dois, mais `ipc: shareable` no P4 e `ipc: "service:p4"` no I1. O P4 recusa subir com socket velho, então o comando dele remove `/tmp/p4_file_shm` antes.
 - **Contorno do I1** (`30df178`): o `run_detector.py` usa `os` e `BROKER_ENV_VAR` sem importar. O compose roda o script via `python3 -c` com os dois nomes em `builtins`. O `pyflakes` confirmou que não há outros nomes faltando.
@@ -380,7 +406,7 @@ P2 é biblioteca dentro das imagens de inferência, não um container. "Opcionai
 | SIS-2 (P4) e MOD-2 (S4) | Formato da memória compartilhada (P4 manda cabeçalho `P4R1`, S4 espera quadro puro); envelope do P4 fora da 6c; modo arquivo manda `timestamp` nulo (`src/p4.py`, ramo `file_playback_raw`: o I1 cai na hora da leitura como `captured_at`; recado escrito em 27/11); socket fixo no código (`/tmp/p4_file_shm`, sem variável) e `source_id` do modo arquivo fixo em `file_<arquivo>` (o A4 espera `INV1`; o I1 usa o do P4 e ignora o do pedido) |
 | VER-6 (S1, S2) | S2 no Kafka; S1 não "esvazia" zonas no fim da sessão |
 | VER-5 (A8, I7) | (01/12/2026, e-mail da VER-5; conferido nos repos) **Resolvido:** I7 `development` e A8 `develop` mescladas nas `main` (I7 `7cd86d2`: só docs além do `9e24056` da `inf_a8`; A8 `c2fe14c`); saída com regra própria; filtro por empresa e câmeras pelo `source_id` (`<CNPJ>/cam-entrada`; `cam-entrada` sem CNPJ continua aceito); imagens sem root; uma decisão por carro (janela de 10 s do I7); `baixa_confianca` não chega (I7 contínuo só publica >= 0,9); I7 já lê o P4 (`--p4`). **Fora do escopo da VER-5:** cancela real (simulada, `CANCELA_DRIVER` pronto), registro de acessos no banco, zonas, S1, S2, S4, S5 e o vínculo com I1/I2 (`MUDANCAS_VER5.md` do I7). **Ainda aberto:** câmera real do P4 (SIS-2); frontend no servidor de desenvolvimento do Expo |
-| SIS-1 (P2) | Imagem base com TensorRT e engines compilados (`p2-build`) para I1 e I7; SSD NVMe para a placa; o `p2-build` cria a pasta da engine com `mkdtemp` (0700, dona root): só root lê, então um container sem root não carregaria a engine e o usuário `ods` não confere a pasta; decidir se a placa roda com `jetson_clocks` (I1: 25 → 64 quadros/s em 14/11/2026) |
+| SIS-1 (P2) | Imagem base com TensorRT e engines compilados (`p2-build`) para I1 e I7; SSD NVMe para a placa; o `p2-build` cria a pasta da engine com `mkdtemp` (0700, dona root): só root lê, então um container sem root não carregaria a engine e o usuário `ods` não confere a pasta; decidir se a placa roda com `jetson_clocks` (I1: 25 → 64 quadros/s em 14/11/2026); (01/12) engines do Whisper nunca publicadas e o `fddf028` (decoder só `logits`) nunca rodou na placa (T11); backend ORT do 0.2.0a3 quebra com `onnxruntime` 1.20.1 (`onnxruntime_pybind11_state.NotFound`, notebook) |
 | TRA-1 (B3) | Kafka da turma sem `restart`, sem autenticação, listeners mudando sem aviso, repo `b3` vazio |
 | VER-1 (A1, I8) | A1 consome `ods.industria.defeito_classificado` (6c: `ods.i8.piece_analysis`); I8 sem modelo treinado no repo (a build usa os mocks 2.0 do próprio I8) |
 | VER-2 (A2, I6) | (main `19ead4e`, 17/11) Web-app com chave AES fixa (`b"a"*32`), caminho do banco fixo ao lado do código (a build usa link para volume) e painel com `admin/admin123` sem variável; nada no A2 chama `/access-event` (painel de telemetria sem dados); padrão `S4_CAPTURE_REPLY_TOPIC` errado (S4 responde em `ods.s4.capture.reply`); I6 espera socket TCP que o P4 não oferece (main `89143c9`, 25/11, já lê o P4 pela memória compartilhada: `I6_SOURCE_MODE=video|camera|ambos`; a build inf ainda fixa `86ae5d7`); (27/11) main `89143c9` procura o socket do P4 em `/tmp/VER2` (o P4 cria `/tmp/p4_file_shm`); `test_i6.py` 18/18 |
@@ -389,8 +415,8 @@ P2 é biblioteca dentro das imagens de inferência, não um container. "Opcionai
 | VER-3 (I9, A5) | (27/11) I9 `249ac83` já tem Dockerfile (o P3 passou a usar); A5 `fe2b9a1` lê `ods.i3.calibration` por câmera, sem calibração publicada das câmeras dele; A5 não pede o I1 VER3 (no teste dele, o P3 pede) |
 | MOD-1 (B5) | (17/11) O pacote `app-epi` 1.0.0 (pessoa, capacete, colete) já está na develop do I1 e no B5: o A5 usa; o A3 ainda usa o de placas (pode passar a usar o `app-epi` pela classe `pessoa`). Falta engine compilada publicada (`p2-build`) |
 | INV-2 (I4, S6) | (27/11: `d6a2185` trouxe o modelo final e `ao_vivo_local.py`, sem fixar `pyarrow`/`mediapipe`) Repo `s6` vazio (S6 está em `i4/s6_synthesis`); I4 ao vivo depende de servidor C++ próprio (`503f64b` já o containeriza); `webcam.py` só abre câmera por índice (a build inf manda o vídeo com script do P3); `mediapipe` sem versão fixa; `requirements-i4.txt` fixa `numpy<2` mas deixa `pyarrow>=15` sem teto: o pip instala o 26.0.1, que exige numpy 2 e não importa (3 testes de parquet falham na Jetson, 24/11; o ao vivo não usa parquet). Sugerir teto, ex. `pyarrow==17.0.0` como no S6 do A6 |
-| VER-4 (A7, I5) | (27/11) main `aabe73b`: P2 0.2.0a3 real e sem texto fixo (corrigido); falta P5 (memória compartilhada `jetson_audio_stream_raw`, ou `P5_INPUT_MODE=kafka`), engines `whisper-small-*` compiladas pelo P2 na placa; sem torch o VAD cai para energia (sem Silero; 2 testes falham); `librosa` não declarado; A7 escuta `ods.s5.event.metrics` (6c: `ods.s5.event_metrics`) |
-| SIS-2 (P5, P7) | Só scripts de hardware, sem Kafka: A6/A7 ficam sem P5 e A1/A4 sem P7; (27/11) o repo `p5` só tem script de gravação: bloqueia o I5 `aabe73b` |
+| VER-4 (A7, I5) | (27/11) main `aabe73b`: P2 0.2.0a3 real e sem texto fixo (corrigido); falta P5 (memória compartilhada `jetson_audio_stream_raw`, ou `P5_INPUT_MODE=kafka`), engines `whisper-small-*` compiladas pelo P2 na placa; sem torch o VAD cai para energia (sem Silero; 2 testes falham); `librosa` não declarado; A7 escuta `ods.s5.event.metrics` (6c: `ods.s5.event_metrics`); (01/12, build `inf_i5`) `Dockerfile.jetson`/`1_principal` sem `P2_BACKEND=trt` e sem `/usr/lib/python3.10/dist-packages` no `PYTHONPATH` (P2 não acha o `tensorrt`); consumidor SHM não reconecta se o segmento for recriado (o mock da equipe apaga o segmento a cada arquivo); `mock_p5_producer.py` (Kafka) com `librosa` e envelope diferente do contrato do B1 |
+| SIS-2 (P5, P7) | Só scripts de hardware, sem Kafka: A6/A7 ficam sem P5 e A1/A4 sem P7; (27/11, conferido de novo em 01/12: sem commit desde 04/11) o repo `p5` só tem script que grava 6 s em WAV, sem Kafka nem memória compartilhada: bloqueia o I5 `aabe73b` |
 
 ---
 

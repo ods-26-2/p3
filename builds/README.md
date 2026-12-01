@@ -48,10 +48,10 @@ Antes da primeira subida: `cp <app>.secrets.env.exemplo <app>.secrets.env` e pre
 
 | Build | Sobe por padrão | Sob demanda | Portas | Guia |
 |---|---|---|---|---|
-| `inf/` | `i9` — **sobre as builds da nuvem** (desde 27/11): I1/I2 da `inf_a4`, I8 da `inf_a1`, I6 da `inf_a2`, I7 da `inf_a8`; I4 e I5 fora | `./inf.sh i1 [EQUIPE]` (pedido ao I1 da `inf_a4`) · `i3` (calibração da quadra de teste) · `./inf.sh testar` dispara I1 e I3, espera os contínuos e confere cada tópico | — | [`validacao/inf/GUIA-BUILD-INF.md`](../validacao/inf/GUIA-BUILD-INF.md) |
+| `inf/` | `i9` — **sobre as builds da nuvem** (desde 27/11): I1/I2 da `inf_a4`, I8 da `inf_a1`, I6 da `inf_a2`, I7 da `inf_a8`, I5 da `inf_i5` (desde 01/12, opcional); I4 fora | `./inf.sh i1 [EQUIPE]` (pedido ao I1 da `inf_a4`) · `i3` (calibração da quadra de teste) · `./inf.sh testar` dispara I1 e I3, espera os contínuos e confere cada tópico | — | [`validacao/inf/GUIA-BUILD-INF.md`](../validacao/inf/GUIA-BUILD-INF.md) |
 
 Sem I1, I2, I6, I7 nem I8 próprios: são os das builds da nuvem (de pé e no mesmo Kafka; o `inf.sh` confere).
-`./ods.sh trocar inf` sobe `inf_a4`, `inf_a1`, `inf_a2` e `inf_a8` antes. Estado de cada componente: [`situacao_componentes.md`](../situacao_componentes.md).
+`./ods.sh trocar inf` sobe `inf_a4`, `inf_a1`, `inf_a2`, `inf_a8` e `inf_i5` antes (a `inf_i5` é opcional: sem as engines do Whisper, a troca avisa e segue). Estado de cada componente: [`situacao_componentes.md`](../situacao_componentes.md).
 Guardar as imagens no notebook (roda NO NOTEBOOK, por ssh): `inf/guardar-no-notebook.sh` (só I3 e I9; guia, seção 7).
 
 ## Build inf_a4: só I1, I2 e I3 (camada 1-2 do A4)
@@ -93,6 +93,17 @@ Kafka **da nuvem**, onde o A2 (VER-2) consome `ods.i6.code_read`. O QR é gerado
 Kafka **da nuvem**, onde o A8 (VER-5) consome `ods.i7.plate_read`. Mesma imagem do I7 que a `inf/` usava (desde 27/11 a `inf` usa esta build)
 (`ods-i7-gpu:<I7_REF>`) e a engine `app-plates` da `inf_a4`. Convive com a `inf_a4` no `./ods.sh trocar`.
 Guardar no notebook e subir de lá: `./guardar-no-notebook.sh` e `./subir-do-notebook.sh [pasta]` (guia, seção 5).
+
+## Build inf_i5: I5 contínuo (Whisper na GPU) para o A7 da nuvem
+
+| Build | Sobe por padrão | Sob demanda | Testes | Guia |
+|---|---|---|---|---|
+| `inf_i5/` | `p5-sim` (**P5 simulado pelo P3**: silêncio contínuo na memória compartilhada) + `i5` **contínuo** (`aabe73b`, Whisper-small FP16 no TensorRT pelo P2), `source_id` `mic_balcao_1` | `./inf_i5.sh engines [--parar-gpu]` (uma vez: compila as engines do Whisper) · `./inf_i5.sh falar [ARQUIVO]` (toca um áudio no P5 simulado) | `./inf_i5.sh testar` (áudio tocado, lotes do VAD, transcrições, `-fp16`, `source_id` e contrato pelo validador do próprio I5) | [`validacao/inf_i5/GUIA-BUILD-INF-I5.md`](../validacao/inf_i5/GUIA-BUILD-INF-I5.md) |
+
+Kafka **da nuvem**, onde o A7 (VER-4) consome `ods.i5.transcript`. Sem P5 de verdade (repo `p5` só grava 6 s em WAV), o
+`p5_sim.py` do P3 escreve no protocolo de memória compartilhada que o I5 lê. Contorno: o `i5` roda o `src/pipeline.py` com os
+argumentos do cenário 1 da equipe, com `P2_BACKEND=trt` e o `tensorrt` no `PYTHONPATH` (ver o compose). Base opcional da `inf`
+(01/12/2026); ainda não rodada na placa.
 
 ## Build a8_min: só a aplicação A8 na Jetson (sobre a inf_a8)
 

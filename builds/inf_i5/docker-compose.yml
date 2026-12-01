@@ -1,0 +1,163 @@
+# ODS — build "inf_i5": I5 contínuo (Whisper na GPU) para o A7/A6 da nuvem (P3 / SIS-1).
+#
+#   cd builds/inf_i5 && ./inf_i5.sh engines   (uma vez: compila as engines do Whisper; ver o inf_i5.env)
+#                       ./inf_i5.sh            (confere a placa, baixa o código, constrói o que falta, sobe)
+#
+# Variáveis em inf_i5.env (commit fixado, Kafka, engines). Sem segredos.
+#
+# Desenho (01/12/2026):
+#   - O A7 (VER-4) roda na NUVEM e consome ods.i5.transcript; esta build publica no Kafka da NUVEM. O
+#     container "kafka" da turma na placa continua rodando (o inf_i5.sh confere, nunca o para).
+#   - Contínuos (sobem com "up"):
+#       p5-sim  simulador do P5 (do P3): cria o segmento /dev/shm/jetson_audio_stream_raw e o mantém
+#               aberto, mandando SILÊNCIO como um microfone parado; toca os arquivos que o
+#               "./inf_i5.sh falar" põe em /fila (no ritmo real, blocos de 20 ms, envelope do B1).
+#       i5      pipeline da equipe na entrada por memória compartilhada (--shm), VAD/KWS na CPU,
+#               Whisper pelo P2 na GPU, publica ods.i5.transcript.
+#   - Sob demanda: whisper-engines (perfil engines): compila as engines (./inf_i5.sh engines).
+#   - Fora: ods.p5.audio_chunk (o I5 lê o P5 pela memória compartilhada, não pelo Kafka).
+#
+# Por que um simulador (e não o mock_p5_shm_producer.py do I5): o consumidor do I5 abre o segmento uma
+# vez e não reconecta. O mock da equipe cria o segmento, toca um arquivo e o apaga (unlink): o próximo
+# mock criaria outro segmento e o I5 continuaria preso ao antigo, surdo. E o VAD só fecha o lote de
+# fala quando chega silêncio depois dela: sem blocos depois do fim do arquivo, a última frase não sai.
+# Quando a SIS-2 entregar o P5 nativo na placa: I5_IPC=host no inf_i5.local.env e parar o p5-sim.
+#
+# Contornos (sem editar o código do I5; desfazer quando a VER-4 corrigir):
+#   - O comando chama o src/pipeline.py com os MESMOS argumentos do cenário 1
+#     (scripts/1_principal_p5_kafka_p2.sh) em vez do run.sh, porque o script fixa PYTHONPATH=/app e o
+#     Dockerfile.jetson não define P2_BACKEND. Na base l4t-tensorrt o módulo tensorrt fica em
+#     /usr/lib/python3.10/dist-packages (fora do caminho padrão do Python; o I1 acrescenta a pasta no
+#     Dockerfile dele). Sem ela e sem P2_BACKEND, o P2 tenta o ONNX Runtime na CPU (o p2-build copia o
+#     ONNX para a pasta da engine): o artifact_version sairia "-fp32" e, no notebook (01/12/2026), o
+#     backend ORT do P2 0.2.0a3 nem abre com o onnxruntime 1.20.1 que o I5 fixa (AttributeError:
+#     onnxruntime_pybind11_state.NotFound). Aqui: PYTHONPATH com a pasta e P2_BACKEND=trt (sem
+#     TensorRT, o P2 recusa com "TensorRT ou cuda-python indisponíveis", conferido no notebook).
+#   - --no-save-json: sem isso o I5 grava um JSON por transcrição dentro do container (cresce sem fim).
+#
+# Dependências pela 6c (lidas no repositório em 01/12/2026):
+#   I5 ← P2 (wheel 0.2.0a3 [trt] na imagem da equipe; engines whisper-small-*-1.0.0 compiladas na
+#        placa pelo whisper_setup do P2), P5 (simulado aqui), B1 (contrato ods.i5.transcript).
+#
+# Tópicos (no Kafka da build):
+#   i5 (áudio do p5-sim) -> ods.i5.transcript
+name: ods-inf_i5
+
+x-log: &log
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+# Ambiente comum do Python na imagem do I5 (ver "Contornos" acima)
+x-py-trt: &py-trt
+  PYTHONPATH: /app:/usr/lib/python3/dist-packages:/usr/lib/python3.10/dist-packages
+  PYTHONUNBUFFERED: "1"
+  P2_BACKEND: trt
+  P2_ENGINE_DIR: /opt/ods/engines
+
+services:
+
+  kafka-topicos:
+    # Cria, se ainda não existir, o tópico desta build no Kafka da build. Roda e termina.
+    image: confluentinc/cp-kafka:latest
+    restart: "no"
+    entrypoint: ["sh", "-c"]
+    command:
+      - >
+        kafka-topics --bootstrap-server ${KAFKA_BROKER:?defina KAFKA_BROKER} --create --if-not-exists
+        --topic ods.i5.transcript --partitions 1 --replication-factor 1
+
+  # ================================================================ P5 simulado (P3)
+  p5-sim:
+    # A imagem do I5 (numpy, scipy, soundfile e o pack_shm_packet da equipe); não usa a GPU.
+    # ipc shareable: o i5 entra no mesmo namespace de IPC e enxerga o /dev/shm deste container.
+    image: ods-i5-gpu:${I5_REF:?fixe o commit do i5}
+    restart: unless-stopped
+    <<: *log
+    ipc: shareable
+    entrypoint: ["python3", "-u", "/p3/p5_sim.py"]
+    environment:
+      PYTHONPATH: /app
+      PYTHONUNBUFFERED: "1"
+      P5_SHM_NAME: ${P5_SHM_NAME:-jetson_audio_stream_raw}
+      P5_SHM_SIZE: ${P5_SHM_SIZE:-16384}
+      P5_SIM_CHUNK_MS: ${P5_SIM_CHUNK_MS:-20}
+      P5_SIM_SOURCE_ID: ${P5_SIM_SOURCE_ID:-mic0-p3-sim}
+      P5_SIM_FILA: /fila
+    volumes:
+      - ./p5_sim.py:/p3/p5_sim.py:ro
+      - p5-fila:/fila
+
+  # ================================================================ I5 · fala (VER-4)
+  i5:
+    # Dockerfile.jetson da equipe, sem mudança (base l4t-tensorrt r10.3.0, p2[trt] 0.2.0a3, tokenizer
+    # do Whisper baixado no build com sha256 conferido). Mesma base do I1 e do I7: as camadas dela são
+    # compartilhadas na placa.
+    build:
+      context: ${SRC_DIR}/i5
+      dockerfile: Dockerfile.jetson
+    image: ods-i5-gpu:${I5_REF:?fixe o commit do i5}
+    restart: unless-stopped
+    <<: *log
+    runtime: nvidia
+    # Mesmo /dev/shm do p5-sim. Com o P5 nativo da SIS-2 na placa: I5_IPC=host (inf_i5.local.env).
+    ipc: ${I5_IPC:-service:p5-sim}
+    entrypoint: ["sh", "-c"]
+    # Os argumentos do cenário 1 da equipe (--shm --publish-kafka [--wake-word --wake-words lexie]
+    # --origem), com o broker e o tópico explícitos e sem gravar JSON (ver o cabeçalho).
+    command:
+      - |
+        if [ "$$I5_MODO" = wake-word ]; then set -- --wake-word --wake-words lexie; else set --; fi
+        echo "[P3] I5 modo $$I5_MODO, origem $$I5_ORIGEM, P2_BACKEND=$$P2_BACKEND, Kafka $$KAFKA_BOOTSTRAP_SERVERS"
+        exec python3 -u src/pipeline.py --shm --publish-kafka \
+          --kafka-broker "$$KAFKA_BOOTSTRAP_SERVERS" --kafka-topic ods.i5.transcript \
+          --origem "$$I5_ORIGEM" --no-save-json "$$@"
+    environment:
+      <<: *py-trt
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BROKER}
+      KAFKA_TOPIC: ods.i5.transcript
+      P5_INPUT_MODE: shm
+      P5_SHM_NAME: ${P5_SHM_NAME:-jetson_audio_stream_raw}
+      P5_SHM_SIZE: ${P5_SHM_SIZE:-16384}
+      I5_MODO: ${I5_MODO:-continuo}
+      I5_ORIGEM: ${I5_ORIGEM:-mic_balcao_1}
+    volumes:
+      # Só as duas engines do Whisper, só leitura (o ./inf_i5.sh engines as cria). Sem criar a pasta se
+      # ela faltar: o up falha, em vez de o Docker criar uma pasta vazia (root) que esconderia a falta.
+      - type: bind
+        source: ${ENGINES_DIR:?defina ENGINES_DIR}/whisper-small-encoder-1.0.0
+        target: /opt/ods/engines/whisper-small-encoder-1.0.0
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${ENGINES_DIR}/whisper-small-decoder-1.0.0
+        target: /opt/ods/engines/whisper-small-decoder-1.0.0
+        read_only: true
+        bind: { create_host_path: false }
+    depends_on:
+      kafka-topicos: { condition: service_completed_successfully }
+      # restart: o i5 é recriado junto se o p5-sim for recriado (o namespace de IPC é o dele)
+      p5-sim: { condition: service_started, restart: true }
+
+  # ================================================================ engines do Whisper (sob demanda)
+  whisper-engines:
+    # ./inf_i5.sh engines: whisper_setup.py do I5 (= examples/whisper_setup.py do P2 fddf028) baixa os
+    # ONNX (sha256 conferido), poda o decoder para só "logits", empacota e compila encoder e decoder em
+    # FP16, uma etapa por processo. Depois: confere que as duas carregam pelo P2 em TensorRT, transcreve o
+    # áudio de exemplo do P2 (jfk.wav) e apaga os ONNX baixados (WHISPER_APAGAR_ONNX). Ver whisper_engines.sh.
+    image: ods-i5-gpu:${I5_REF:?fixe o commit do i5}
+    profiles: [engines]
+    restart: "no"
+    runtime: nvidia
+    entrypoint: ["sh", "/p3/whisper_engines.sh"]
+    environment:
+      <<: *py-trt
+      WHISPER_APAGAR_ONNX: ${WHISPER_APAGAR_ONNX:-sim}
+      WHISPER_FORCAR: ${WHISPER_FORCAR:-nao}
+    volumes:
+      - ./whisper_engines.sh:/p3/whisper_engines.sh:ro
+      - ${ENGINES_DIR}:/opt/ods/engines
+      - ${WHISPER_MODELOS_DIR:?defina WHISPER_MODELOS_DIR}:/modelos
+
+volumes:
+  p5-fila:

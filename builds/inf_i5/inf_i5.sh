@@ -1,0 +1,436 @@
+#!/usr/bin/env bash
+# inf_i5.sh — build "inf_i5": I5 (fala → texto, Whisper na GPU) contínuo, no Kafka da nuvem (P3 / SIS-1).
+#
+#   ./inf_i5.sh engines [--parar-gpu] [--forcar]
+#                            UMA VEZ, antes de subir: compila as engines do Whisper (encoder e decoder,
+#                                  FP16) em ENGINES_DIR, confere que carregam e transcreve um exemplo.
+#                                  Pula o que já está pronto. Exige WHISPER_DISCO_MIN_GB livres e
+#                                  WHISPER_RAM_MIN_MB de memória disponível. --parar-gpu: para os
+#                                  containers ods-* com GPU (I1, I7, I9…) durante a compilação e os
+#                                  religa no fim (as aplicações da nuvem ficam sem eles nesse tempo).
+#                                  --forcar: recompila as duas. Log em resultados/engines-*.log
+#   ./inf_i5.sh              o mesmo que ./inf_i5.sh subir
+#   ./inf_i5.sh subir        confere a placa e as engines, baixa o código, constrói o que falta e sobe
+#                                  o p5-sim (P5 simulado: silêncio contínuo) e o i5
+#   ./inf_i5.sh subir --reconstruir   reconstrói a imagem
+#   ./inf_i5.sh falar [ARQUIVO]   toca um áudio (wav, ogg, flac) no P5 simulado, no ritmo real; sem
+#                                  ARQUIVO, o I5_AUDIO dos exemplos da equipe (/app/data na imagem).
+#                                  ARQUIVO pode ser um caminho na placa ou um nome de /app/data
+#   ./inf_i5.sh testar       toca I5_TESTE_AUDIO e confere: containers sem reinício, áudio tocado,
+#                                  lotes do VAD, transcrições no Kafka, Whisper na GPU (-fp16),
+#                                  source_id e contrato (validador do próprio I5)
+#                                  → resultados/aceite-inf_i5-*.txt
+#   ./inf_i5.sh textos [N]   as últimas N transcrições do log do I5 (padrão 20)
+#   ./inf_i5.sh contar       mensagens em ods.i5.transcript
+#   ./inf_i5.sh log [i5|p5-sim]   acompanha o log (Ctrl+C para sair)
+#   ./inf_i5.sh status       containers, engines, memória, disco e Kafka
+#   ./inf_i5.sh parar        derruba a build (volumes mantidos)
+#
+# Kafka: o da nuvem (KAFKA_BROKER do .env; o da placa só por inf_i5.local.env). O container
+# "kafka" da placa tem de continuar rodando: a build confere e avisa, e nunca o para.
+# Faz parte da inf geral: o ../ods.sh trocar inf sobe esta build antes (se as engines faltarem, só avisa).
+# Para remover a build da placa: ./limpar.sh (veja ./limpar.sh --help); as engines ficam.
+# Guia: validacao/inf_i5/GUIA-BUILD-INF-I5.md
+# Variáveis opcionais: MIN_LIVRE_GB (padrão 4), ESPERA_S (padrão 300)
+APP=inf_i5
+SEGREDOS=()
+ETAPAS=("i5")
+ONESHOT=(kafka-topicos)
+
+# shellcheck source=../comum/lib.sh
+source "$(dirname "$(readlink -f "$0")")/../comum/lib.sh"
+
+TOPICOS_RE='^ods\.i5\.transcript$'
+ENGINES=(whisper-small-encoder-1.0.0 whisper-small-decoder-1.0.0)
+MAX_CONTRATO=${MAX_CONTRATO:-200}
+
+container_de() {   # container_de <projeto> <serviço>
+  docker ps -aq --filter label=com.docker.compose.project="$1" \
+    --filter label=com.docker.compose.service="$2" | head -1
+}
+container_i5()  { container_de "$PROJETO" i5; }
+container_sim() { container_de "$PROJETO" p5-sim; }
+
+# ---------------------------------------------------------------- conferências
+
+checar_gpu() {
+  docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q '"nvidia"' \
+    || erro "o Docker desta placa não tem o runtime nvidia; o I5 (TensorRT) não sobe sem ele.
+  Confira com: docker info | grep -i runtime"
+  ok "Docker com runtime nvidia (GPU para o I5)"
+}
+
+engines_presentes() {   # 0 se as duas pastas existem (o conteúdo é conferido pelo ./inf_i5.sh engines)
+  local e
+  for e in "${ENGINES[@]}"; do [[ -d "$ENGINES_DIR/$e" ]] || return 1; done
+}
+
+checar_engines() {
+  engines_presentes || erro "faltam as engines do Whisper em $ENGINES_DIR (${ENGINES[*]}).
+  Compile uma vez com: ./inf_i5.sh engines   (ver o guia: disco e memória)"
+  ok "engines do Whisper: $ENGINES_DIR/{${ENGINES[0]},${ENGINES[1]}}"
+}
+
+checar_kafka_local() {
+  local c=${KAFKA_LOCAL_CONTAINER:-kafka} estado
+  estado=$(docker ps -a --filter name="^${c}\$" --format '{{.Status}}' || true)
+  if [[ -z "$estado" ]]; then aviso "o container '$c' (Kafka da turma na placa) não existe nesta placa"
+  elif [[ "$estado" == Up* ]]; then ok "Kafka da turma na placa ('$c') rodando: $estado"
+  else aviso "o Kafka da turma na placa ('$c') está PARADO ($estado). Ele tem de ficar de pé.
+  Avise o grupo dono; para religar: docker start $c"; fi
+}
+
+livre_ram_mb() {
+  local mb; mb=$(awk '/^MemAvailable/ {print int($2/1024)}' /proc/meminfo)
+  echo "$mb"
+  (( mb >= 1500 )) || aviso "só ${mb} MB de memória disponível: o TensorRT do I5 pode falhar (OUT_OF_MEMORY)" >&2
+}
+
+checar_entradas() {
+  checar_kafka_local
+  checar_gpu
+  checar_engines
+  livre_ram_mb >/dev/null
+  return 0
+}
+
+# Espera o I5 carregar as engines e abrir a memória compartilhada
+esperar_i5() {   # esperar_i5 <segundos>
+  local c limite=$((SECONDS + $1))
+  c=$(container_i5)
+  [[ -n "$c" ]] || return 1
+  until docker logs "$c" 2>&1 | grep -q 'Escutando Shared Memory'; do
+    [[ "$(docker inspect -f '{{.State.Status}}' "$c")" == running ]] || return 1
+    (( SECONDS < limite )) || return 1
+    sleep 5
+  done
+}
+
+pos_subida() {
+  etapa "I5 contínuo"
+  echo "  modo $I5_MODO, origem $I5_ORIGEM · P5 simulado: silêncio até ./inf_i5.sh falar"
+  echo "  → ods.i5.transcript em $KAFKA_BROKER"
+  echo "  esperando o I5 carregar o Whisper na GPU (até ${I5_TESTE_PRONTO_S}s)…"
+  if esperar_i5 "$I5_TESTE_PRONTO_S"; then ok "I5 escutando o P5 simulado"
+  else aviso "o I5 ainda não abriu a memória compartilhada: ./inf_i5.sh log"; fi
+  echo "  fale: ./inf_i5.sh falar · textos: ./inf_i5.sh textos · teste: ./inf_i5.sh testar"
+  return 0
+}
+
+# ---------------------------------------------------------------- engines
+
+# Containers ods-* rodando com GPU (runtime nvidia), menos os desta build
+containers_gpu() {
+  local c
+  for c in $(docker ps -q --filter label=com.docker.compose.project); do
+    [[ "$(docker inspect -f '{{.HostConfig.Runtime}}' "$c")" == nvidia ]] || continue
+    case "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$c")" in
+      ods-*) [[ "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$c")" == "$PROJETO" ]] || echo "$c" ;;
+    esac
+  done
+  return 0
+}
+
+nome_de() { docker inspect -f '{{.Name}}' "$1" | sed 's|^/||'; }
+
+# Containers parados pelo "engines --parar-gpu" (global: o trap de saída os religa)
+PARADAS=()
+religar_gpu() {
+  local c
+  for c in "${PARADAS[@]}"; do echo "  religando $(nome_de "$c")"; docker start "$c" >/dev/null || true; done
+  PARADAS=()
+}
+
+engines() {
+  local parar_gpu=0 forcar=nao o
+  for o in "$@"; do
+    case "$o" in
+      --parar-gpu) parar_gpu=1 ;;
+      --forcar)    forcar=sim ;;
+      *) erro "opção desconhecida para engines: $o (use --parar-gpu ou --forcar)" ;;
+    esac
+  done
+
+  etapa "Conferindo a placa para compilar o Whisper"
+  checar_gpu
+  checar_disco
+  if engines_presentes && [[ "$forcar" == nao ]]; then
+    ok "as pastas das engines já existem: só confiro se carregam (sem compilar)"
+  fi
+
+  etapa "Código e imagem (commit fixado no $APP.env)"
+  ./preparar-codigo.sh
+  carregar_perfis
+  construir 0
+
+  # Disco conferido DEPOIS da imagem (a construção do I5 ocupa ~1–2 GB): é daqui que a compilação parte
+  local livre; livre=$(livre_gb)
+  if ! { engines_presentes && [[ "$forcar" == nao ]]; }; then
+    (( livre >= WHISPER_DISCO_MIN_GB )) || erro "só ${livre} GB livres; a compilação pede ${WHISPER_DISCO_MIN_GB} GB
+  (os ${MIN_LIVRE_GB} GB de margem do P3 + ONNX, cópias e engines, ~3–4 GB no pico). Veja: docker system df
+  Imagens que não estão em uso: docker images (não apague as do SIS-1 nem as de outras builds sem combinar)"
+    ok "disco para compilar: ${livre} GB livres (mínimo ${WHISPER_DISCO_MIN_GB} GB)"
+  fi
+
+  local c ram gpu=()
+  ram=$(livre_ram_mb 2>/dev/null)
+  mapfile -t gpu < <(containers_gpu)
+  if (( ram < WHISPER_RAM_MIN_MB )) && ! { engines_presentes && [[ "$forcar" == nao ]]; }; then
+    if (( parar_gpu )); then
+      etapa "Parando os containers com GPU durante a compilação (religados no fim)"
+      # Religa mesmo se a compilação falhar ou for interrompida (e apaga o temporário da lib, cujo
+      # trap este substitui)
+      trap 'religar_gpu; [[ -f "$APP.secrets.env" ]] || rm -f "$ODS_SEGREDOS_ARQ"' EXIT
+      for c in "${gpu[@]}"; do
+        echo "  parando $(nome_de "$c")"; docker stop "$c" >/dev/null && PARADAS+=("$c")
+      done
+      echo "  esvaziando o cache de páginas (pede sudo; se recusar, segue sem)"
+      sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null || aviso "drop_caches não aplicado"
+      ram=$(livre_ram_mb 2>/dev/null)
+    fi
+    (( ram >= WHISPER_RAM_MIN_MB )) || erro "só ${ram} MB de memória disponível; a compilação pede ${WHISPER_RAM_MIN_MB} MB
+  (em 05/11/2026 o decoder falhou por memória na placa). Containers com GPU de pé:
+$(for c in "${gpu[@]}"; do echo "    $(nome_de "$c")"; done)
+  Para pará-los só durante a compilação: ./inf_i5.sh engines --parar-gpu"
+  fi
+  ok "memória disponível: ${ram} MB"
+
+  mkdir -p resultados
+  local log; log="resultados/engines-$(date +%Y%m%d-%H%M%S).log"
+  etapa "Compilando/conferindo as engines (o decoder leva vários minutos) → $log"
+  echo "  se a sessão cair: rode de novo ./inf_i5.sh engines (pula a engine que já ficou pronta)"
+  local cod=0
+  WHISPER_FORCAR=$forcar dc --profile engines run --rm -T whisper-engines < /dev/null 2>&1 | tee "$log" || cod=$?
+  religar_gpu
+  echo; df -h / | tail -1
+  grep -q '^\[P3\] PRONTO\|já estão prontas' "$log" \
+    || erro "as engines não ficaram prontas (código $cod). Veja $log
+  Falta de memória aparece como 'CUDA error 2', 'out of memory' ou 'NvMap'."
+  ok "engines do Whisper prontas em $ENGINES_DIR (log: $log)"
+}
+
+# ---------------------------------------------------------------- áudio
+
+falar() {   # falar [ARQUIVO]
+  local arq=${1:-$I5_AUDIO} c nome
+  c=$(container_sim)
+  [[ -n "$c" && "$(docker inspect -f '{{.State.Status}}' "$c")" == running ]] \
+    || erro "o p5-sim desta build não está rodando (./inf_i5.sh subir)"
+  nome="$(date +%Y%m%d-%H%M%S)-$(basename "$arq")"
+  if [[ -f "$arq" ]]; then
+    # Copia com nome oculto e renomeia: o simulador não pega um arquivo pela metade
+    docker cp "$arq" "$c:/fila/.$nome" >/dev/null
+  else
+    docker exec "$c" test -f "/app/data/$arq" \
+      || erro "não achei $arq na placa nem em /app/data da imagem (há: $(docker exec "$c" ls /app/data | tr '\n' ' '))"
+    docker exec "$c" cp "/app/data/$arq" "/fila/.$nome"
+  fi
+  docker exec "$c" mv "/fila/.$nome" "/fila/$nome"
+  ok "na fila do P5 simulado: $nome (toca no ritmo real; transcrição em ods.i5.transcript)"
+  echo "  acompanhe: ./inf_i5.sh log · textos: ./inf_i5.sh textos"
+}
+
+textos() {   # textos [N]: últimas transcrições que o I5 escreveu no log
+  local n=${1:-20} c; c=$(container_i5)
+  [[ -n "$c" ]] || erro "o I5 desta build não está nesta placa (./inf_i5.sh subir)"
+  docker logs --tail 5000 "$c" 2>&1 | grep -E '=> "|KWS \(CPU\)' | tail -"$n"
+}
+
+# ---------------------------------------------------------------- Kafka
+
+kafka() { docker run --rm -i "$KAFKA_IMG" "$@"; }
+
+offsets_brutos() {
+  kafka kafka-get-offsets --bootstrap-server "$KAFKA_BROKER" --topic "$TOPICOS_RE" 2>/dev/null \
+    | awk -F: 'NF >= 3' | sort
+}
+somar() { awk -F: '{ s[$1] += $NF } END { for (t in s) print t, s[t] }' "$1" | sort; }
+
+contar() {
+  checar_kafka
+  local tmp; tmp=$(mktemp); offsets_brutos > "$tmp"
+  printf '%-30s %s\n' TÓPICO MENSAGENS
+  somar "$tmp" | awk '{ printf "%-30s %s\n", $1, $2 }'
+  rm -f "$tmp"
+}
+
+# ---------------------------------------------------------------- teste
+
+declare -a RES=()
+registrar() { RES+=("$1|$2|$3|$4"); }
+
+delta() {   # delta <tópico>
+  local a d
+  a=$(somar "$ANTES" | awk -v t="$1" '$1 == t { print $2 }')
+  d=$(somar "$DEPOIS" | awk -v t="$1" '$1 == t { print $2 }')
+  echo $(( ${d:-0} - ${a:-0} ))
+}
+
+ler_novas() {   # ler_novas <tópico> <arquivo>
+  local topico=$1 arq=$2 part ini fim n
+  : > "$arq"
+  while IFS=: read -r _ part ini; do
+    fim=$(awk -F: -v t="$topico" -v p="$part" '$1 == t && $2 == p { print $3 }' "$DEPOIS")
+    n=$(( ${fim:-0} - ini ))
+    (( n > 0 )) || continue
+    (( n > MAX_CONTRATO )) && n=$MAX_CONTRATO
+    kafka kafka-console-consumer --bootstrap-server "$KAFKA_BROKER" --topic "$topico" \
+      --partition "$part" --offset "$ini" --max-messages "$n" --timeout-ms 20000 >> "$arq" 2>/dev/null || true
+  done < <(awk -F: -v t="$topico" '$1 == t' "$ANTES")
+}
+
+contrato_i5() {   # contrato_i5 <arquivo>: saída do validar_i5.py na imagem do I5
+  local saida
+  saida=$(docker run --rm --network none --entrypoint python3 \
+    -v "$ODS_DIR_APP/contrato:/p3/contrato:ro" -v "$(readlink -f "$1"):/p3/msgs.jsonl:ro" \
+    "ods-i5-gpu:$I5_REF" -u /p3/contrato/validar_i5.py /p3/msgs.jsonl "$I5_ORIGEM" 2>&1) || true
+  grep -E '^(CONTRATO|VERSOES|ORIGEM|TEXTOS) ' <<<"$saida" \
+    || echo "CONTRATO 0 0 a validação não rodou na imagem do I5: $(tail -1 <<<"$saida" | cut -c1-160)"
+}
+
+testar() {
+  etapa "Conferindo"
+  aceite_conferir i5 p5-sim
+  checar_kafka_local
+  local c5 cs; c5=$(container_i5); cs=$(container_sim)
+  esperar_i5 "$I5_TESTE_PRONTO_S" || erro "o I5 não abriu a memória compartilhada em ${I5_TESTE_PRONTO_S}s (./inf_i5.sh log)"
+  ok "I5 escutando o P5 simulado"
+  local ts; ts=$(date +%Y%m%d-%H%M%S)
+  local rel="resultados/aceite-inf_i5-$ts.txt" pasta="resultados/aceite-inf_i5-$ts"
+  mkdir -p "$pasta"
+  ANTES="$pasta/offsets-antes.txt"; DEPOIS="$pasta/offsets-depois.txt"
+  local ram_antes r5_antes rs_antes t0
+  ram_antes=$(livre_ram_mb)
+  r5_antes=$(docker inspect -f '{{.RestartCount}}' "$c5")
+  rs_antes=$(docker inspect -f '{{.RestartCount}}' "$cs")
+  t0=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  offsets_brutos > "$ANTES"
+  [[ -s "$ANTES" ]] || erro "não consegui contar as mensagens em $KAFKA_BROKER"
+
+  etapa "Tocando $I5_TESTE_AUDIO no P5 simulado"
+  falar "$I5_TESTE_AUDIO"
+
+  etapa "Esperando transcrições (até ${I5_TESTE_ESPERA_S}s)"
+  local limite=$((SECONDS + I5_TESTE_ESPERA_S)) n=0 tocou=0
+  while (( SECONDS < limite )); do
+    offsets_brutos > "$DEPOIS"
+    n=$(delta ods.i5.transcript)
+    docker logs --since "$t0" "$cs" 2>&1 | grep -q '^\[P5-sim\] fim de ' && tocou=1
+    # Depois do fim do áudio, mais um pouco para o VAD fechar o último lote e o Whisper responder
+    if (( tocou && n > 0 )); then sleep 15; offsets_brutos > "$DEPOIS"; n=$(delta ods.i5.transcript); break; fi
+    sleep 10
+  done
+  local ram_depois r5_depois rs_depois estado5 estados oom
+  ram_depois=$(livre_ram_mb)
+  r5_depois=$(docker inspect -f '{{.RestartCount}}' "$c5")
+  rs_depois=$(docker inspect -f '{{.RestartCount}}' "$cs")
+  estado5=$(docker inspect -f '{{.State.Status}}' "$c5")
+  estados=$(docker inspect -f '{{.State.Status}}' "$cs")
+  docker logs "$c5" > "$pasta/i5.log" 2>&1 || true
+  docker logs --since "$t0" "$cs" > "$pasta/p5-sim.log" 2>&1 || true
+  oom=$(grep -ciE 'OUT_OF_MEMORY|NvMap.*error|out of memory|CUDA error 2' "$pasta/i5.log" || true)
+
+  etapa "Lendo as transcrições novas e conferindo o contrato"
+  ler_novas ods.i5.transcript "$pasta/i5.transcript.jsonl"
+  local c v t e versoes com_origem com_texto texto
+  c=$(contrato_i5 "$pasta/i5.transcript.jsonl")
+  read -r _ v t e <<<"$(grep '^CONTRATO' <<<"$c")"
+  versoes=$(sed -n 's/^VERSOES //p' <<<"$c")
+  read -r _ com_origem _ <<<"$(grep '^ORIGEM' <<<"$c" || echo "ORIGEM 0 0")"
+  read -r _ com_texto _ texto <<<"$(grep '^TEXTOS' <<<"$c" || echo "TEXTOS 0 0")"
+  local lotes kws_ok kws_desc
+  lotes=$(docker logs --since "$t0" "$c5" 2>&1 | grep -c '=> "' || true)
+  kws_ok=$(docker logs --since "$t0" "$c5" 2>&1 | grep -c 'APROVADO' || true)
+  kws_desc=$(docker logs --since "$t0" "$c5" 2>&1 | grep -c 'DESCARTADO' || true)
+
+  # --- avaliação
+  if [[ "$estado5" == running && "$estados" == running ]] && (( r5_depois == r5_antes && rs_depois == rs_antes && oom == 0 )); then
+    registrar T-I5C PASSOU "I5 e P5 simulado contínuos, sem reinício" "running; RestartCount i5 $r5_antes, p5-sim $rs_antes"
+  else
+    registrar T-I5C FALHOU "I5 e P5 simulado contínuos, sem reinício" "i5 $estado5 ($r5_antes → $r5_depois), p5-sim $estados ($rs_antes → $rs_depois); memória: $oom"
+  fi
+  if (( tocou )); then registrar T-P5S PASSOU "P5 simulado tocou o áudio" "$(grep -m1 '^\[P5-sim\] fim de ' "$pasta/p5-sim.log" | cut -c1-90)"
+  else registrar T-P5S FALHOU "P5 simulado tocou o áudio" "sem 'fim de' no log do p5-sim em ${I5_TESTE_ESPERA_S}s"; fi
+  if (( lotes > 0 )); then registrar T-I5V PASSOU "VAD separou fala e o Whisper respondeu" "$lotes lote(s) transcrito(s) no log$( [[ "$I5_MODO" == wake-word ]] && echo "; KWS: $kws_ok aprovado(s), $kws_desc descartado(s)")"
+  elif [[ "$I5_MODO" == wake-word ]] && (( kws_desc > 0 )); then registrar T-I5V AVISO "VAD separou fala e o Whisper respondeu" "$kws_desc lote(s) descartado(s) pelo KWS: o áudio começa com \"lexie\"?"
+  else registrar T-I5V FALHOU "VAD separou fala e o Whisper respondeu" "nenhum lote transcrito no log (./inf_i5.sh log)"; fi
+  if (( n > 0 && ${com_texto:-0} > 0 )); then registrar T-I5 PASSOU "transcrições em ods.i5.transcript" "$n novas; 1ª: \"$texto\""
+  elif (( n > 0 )); then registrar T-I5 FALHOU "transcrições em ods.i5.transcript" "$n novas, todas sem texto"
+  elif [[ "$I5_MODO" == wake-word ]] && (( kws_desc > 0 )); then registrar T-I5 AVISO "transcrições em ods.i5.transcript" "nenhuma; modo wake-word e lotes descartados pelo KWS"
+  else registrar T-I5 FALHOU "transcrições em ods.i5.transcript" "nenhuma em ${I5_TESTE_ESPERA_S}s"; fi
+  if [[ -n "$versoes" && "$versoes" != - && "$versoes" != *,* && "$versoes" == *-fp16 ]]; then
+    registrar T-I5G PASSOU "Whisper na GPU (TensorRT)" "artifact_version $versoes"
+  elif [[ -z "$versoes" || "$versoes" == - ]]; then registrar T-I5G FALHOU "Whisper na GPU (TensorRT)" "sem mensagens para conferir o artifact_version"
+  else registrar T-I5G FALHOU "Whisper na GPU (TensorRT)" "artifact_version '$versoes' (esperado …-fp16; -fp32 = ONNX Runtime na CPU)"; fi
+  if (( ${t:-0} == 0 )); then registrar T-I5O AVISO "source_id = I5_ORIGEM ($I5_ORIGEM)" "sem mensagens para conferir"
+  elif (( com_origem == t )); then registrar T-I5O PASSOU "source_id = I5_ORIGEM ($I5_ORIGEM)" "$com_origem de $t"
+  else registrar T-I5O FALHOU "source_id = I5_ORIGEM ($I5_ORIGEM)" "$com_origem de $t"; fi
+  if (( ${t:-0} == 0 )); then registrar T-C1 FALHOU "contrato ods.i5.transcript (validador do I5)" "nenhuma mensagem para conferir ($e)"
+  elif (( v == t )); then registrar T-C1 PASSOU "contrato ods.i5.transcript (validador do I5)" "$v de $t válidas"
+  else registrar T-C1 FALHOU "contrato ods.i5.transcript (validador do I5)" "$v de $t válidas; 1º erro: $e"; fi
+
+  # --- relatório
+  local pa=0 f=0 a=0 linha
+  for linha in "${RES[@]}"; do
+    case "$(cut -d'|' -f2 <<<"$linha")" in PASSOU) pa=$((pa+1)) ;; FALHOU) f=$((f+1)) ;; *) a=$((a+1)) ;; esac
+  done
+  {
+    echo "Teste de aceitação da build inf_i5 — $(date '+%Y-%m-%d %H:%M:%S') — $(uname -n)"
+    echo "Kafka: $KAFKA_BROKER · I5 ${I5_REF:0:7}, modo $I5_MODO, origem $I5_ORIGEM · áudio $I5_TESTE_AUDIO · desde $t0"
+    echo "Memória disponível: $ram_antes MB → $ram_depois MB"
+    echo
+    for linha in "${RES[@]}"; do
+      IFS='|' read -r id r oque det <<<"$linha"
+      printf '%-6s %-7s %-44s %s\n' "$id" "$r" "$oque" "$det"
+    done
+    echo
+    echo "Transcrições no log do I5 desde o início do teste:"
+    docker logs --since "$t0" "$c5" 2>&1 | grep -E '=> "|KWS \(CPU\)|Traceback|Error' | tail -12 | sed 's/^/  /'
+    echo
+    echo "Mensagens em ods.i5.transcript, todas as origens: $(somar "$ANTES" | awk '{print $2}') → $(somar "$DEPOIS" | awk '{print $2}')"
+    echo
+    echo "Resumo: PASSOU $pa, FALHOU $f, AVISO $a"
+  } | tee "$rel"
+  echo
+  echo "Relatório: $ODS_DIR_APP/$rel (mensagens e logs em $pasta/)"
+  (( f == 0 ))
+}
+
+# ---------------------------------------------------------------- estado
+
+status() {
+  dc ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'
+  echo
+  local c5 cs e; c5=$(container_i5); cs=$(container_sim)
+  [[ -n "$c5" ]] && echo "I5: $(docker inspect -f '{{.State.Status}}, {{.RestartCount}} reinícios' "$c5") · modo $I5_MODO · origem $I5_ORIGEM"
+  [[ -n "$cs" ]] && echo "P5 simulado: $(docker inspect -f '{{.State.Status}}, {{.RestartCount}} reinícios' "$cs") · $(docker logs --tail 200 "$cs" 2>&1 | grep -E '^\[P5-sim\] (tocando|fim)' | tail -1 || echo 'nada tocado ainda')"
+  if [[ -n "$c5" ]]; then
+    echo "Últimas transcrições:"
+    docker logs --tail 5000 "$c5" 2>&1 | grep -E '=> "' | tail -5 | sed 's/^/  /' || echo "  nenhuma"
+    docker stats --no-stream --format '  {{.Name}}: {{.MemUsage}} · CPU {{.CPUPerc}}' "$c5" 2>/dev/null
+  fi
+  for e in "${ENGINES[@]}"; do
+    if [[ -d "$ENGINES_DIR/$e" ]]; then echo "Engine $e: $(du -sh "$ENGINES_DIR/$e" 2>/dev/null | cut -f1 || echo '?')"
+    else echo "Engine $e: AUSENTE (./inf_i5.sh engines)"; fi
+  done
+  echo "Memória disponível: $(livre_ram_mb 2>/dev/null) MB"
+  echo
+  df -h /
+  echo
+  docker ps -a --filter name="^${KAFKA_LOCAL_CONTAINER:-kafka}\$" --format 'Kafka da turma na placa: {{.Status}}'
+  echo "Kafka da build: $KAFKA_BROKER ($([[ -f inf_i5.local.env ]] && echo 'do inf_i5.local.env' || echo 'do inf_i5.env'))"
+  local rel
+  # shellcheck disable=SC2012
+  rel=$(ls -t resultados/aceite-inf_i5-*.txt 2>/dev/null | head -1 || true)
+  [[ -n "$rel" ]] && { echo; echo "Último teste ($rel):"; grep '^Resumo' "$rel"; }
+  return 0
+}
+
+case "${1:-subir}" in
+  engines) shift; engines "$@" ;;
+  falar)   shift; falar "$@" ;;
+  textos)  shift; textos "$@" ;;
+  contar)  contar ;;
+  log)     shift; dc logs -f --tail 50 "${1:-i5}" ;;
+  *)       ods_principal "$@" ;;
+esac

@@ -11,13 +11,16 @@
 #                                  (<app> = a1 … a8, inf: todas as inferências, ou
 #                                  inf_a4: só I1, I2 e I3 para o A4, com I1 próprio no Kafka da nuvem,
 #                                  inf_a8: I7 contínuo para o A8, inf_a2: I6 contínuo para o A2,
-#                                  inf_a1: I8 contínuo para o A1, todas no Kafka da nuvem)
+#                                  inf_a1: I8 contínuo para o A1, inf_i5: I5 contínuo (Whisper na GPU)
+#                                  com o P5 simulado, para o A7/A6, todas no Kafka da nuvem)
 #                                  a8_min: só a aplicação A8 (MySQL, backend, frontend da main) sobre o
 #                                  I7 da inf_a8; mantém de pé as builds da nuvem e a inf (01/12/2026)
 #                                  (a build permanente do I1 fica de pé e com a imagem)
-#                                  "trocar inf" mantém e sobe antes a inf_a4, a inf_a1, a inf_a2 e a
-#                                  inf_a8: a inf usa o I1/I2, o I8, o I6 e o I7 delas (27/11/2026)
-#                                  inf_a1, inf_a2, inf_a4 e inf_a8 atendem as aplicações da NUVEM e convivem:
+#                                  "trocar inf" mantém e sobe antes a inf_a4, a inf_a1, a inf_a2, a
+#                                  inf_a8 e a inf_i5: a inf usa o I1/I2, o I8, o I6, o I7 e o I5 delas
+#                                  (27/11 e 01/12/2026). A inf_i5 é base OPCIONAL: se ela não subir
+#                                  (ex.: faltam as engines do Whisper), a troca avisa e segue
+#                                  inf_a1, inf_a2, inf_a4, inf_a8 e inf_i5 atendem as aplicações da NUVEM e convivem:
 #                                  trocar para uma delas (ou para a inf) não derruba as outras. Trocar para
 #                                  uma aplicação (a1 … a8) derruba todas elas
 #   ./ods.sh trocar <app> --dados  idem, apagando também os volumes das outras (pede confirmação de cada uma)
@@ -43,21 +46,27 @@ erro()  { echo "${R}✘ $*${N}" >&2; exit 1; }
 
 ajuda() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$SCRIPT"; }
 
-apps() { local d; for d in "$DIR"/a[0-9]*/ "$DIR"/inf/ "$DIR"/inf_a1/ "$DIR"/inf_a2/ "$DIR"/inf_a4/ "$DIR"/inf_a8/; do d=${d%/}; d=${d##*/}; [[ -f "$DIR/$d/$d.env" ]] && echo "$d"; done; }
+apps() { local d; for d in "$DIR"/a[0-9]*/ "$DIR"/inf/ "$DIR"/inf_a1/ "$DIR"/inf_a2/ "$DIR"/inf_a4/ "$DIR"/inf_a8/ "$DIR"/inf_i5/; do d=${d%/}; d=${d##*/}; [[ -f "$DIR/$d/$d.env" ]] && echo "$d"; done; }
 # Serviços permanentes (ex.: i1): aparecem na lista, mas o "trocar" não os remove.
 permanentes() { local d; for d in i1; do [[ -f "$DIR/$d/$d.env" ]] && echo "$d"; done; return 0; }
 
 # Builds sobre as quais outra roda: o "trocar" não as remove e as sobe antes, nesta ordem (a a8_min usa
 # o I7 da inf_a8; a inf usa
 # o I1/I2 da inf_a4 e, desde 27/11/2026, o I8, o I6 e o I7 contínuos da inf_a1, inf_a2 e inf_a8).
-base_de() { case "$1" in inf) echo inf_a4 inf_a1 inf_a2 inf_a8 ;; a8_min) echo inf_a8 ;; esac; return 0; }
+base_de() { case "$1" in inf) echo inf_a4 inf_a1 inf_a2 inf_a8 inf_i5 ;; a8_min) echo inf_a8 ;; esac; return 0; }
 # Builds que servem as aplicações da nuvem (27/11/2026): ficam de pé quando a troca é para uma
 # delas ou para a inf (a A4 e a A8 da nuvem não perdem as inferências).
-NUVEM=(inf_a1 inf_a2 inf_a4 inf_a8)
+NUVEM=(inf_a1 inf_a2 inf_a4 inf_a8 inf_i5)
+# Bases que podem falhar sem parar a troca (01/12/2026): a inf_i5 recusa subir sem as engines do Whisper,
+# que se compilam à parte (../inf_i5/inf_i5.sh engines); o resto da inf não depende dela.
+BASES_OPCIONAIS=(inf_i5)
+base_opcional() { local b; for b in "${BASES_OPCIONAIS[@]}"; do [[ "$b" == "$1" ]] && return 0; done; return 1; }
+# Aplicação da nuvem que cada build da placa atende (para o aviso do "trocar")
+app_da_nuvem() { case "$1" in inf_i5) echo "A7 (e o A6)" ;; *) echo "A${1#inf_a}" ;; esac; }
 convivem_com() {   # convivem_com <app>: builds que o "trocar <app>" não remove (fora a própria)
   local n
   case "$1" in
-    inf|inf_a1|inf_a2|inf_a4|inf_a8) for n in "${NUVEM[@]}"; do [[ "$n" != "$1" ]] && echo "$n"; done ;;
+    inf|inf_a1|inf_a2|inf_a4|inf_a8|inf_i5) for n in "${NUVEM[@]}"; do [[ "$n" != "$1" ]] && echo "$n"; done ;;
     # a8_min (01/12/2026): só o A8 (sem GPU), sobre a inf_a8; não derruba as builds da nuvem nem a inf (I9)
     a8_min) for n in "${NUVEM[@]}" inf; do echo "$n"; done ;;
   esac
@@ -144,7 +153,7 @@ trocar() {
   echo "== Removendo as outras builds (ficam: ${!fica[*]})"
   for c in "${NUVEM[@]}"; do
     if [[ -z "${fica[$c]:-}" ]] && presente "$c"; then
-      aviso "a $c (aplicação da nuvem) também sai: o A${c#inf_a} da nuvem fica sem as inferências da placa"
+      aviso "a $c (aplicação da nuvem) também sai: o $(app_da_nuvem "$c") da nuvem fica sem as inferências da placa"
     fi
   done
   local removidas=0
@@ -161,7 +170,11 @@ trocar() {
   for b in "${bases[@]}"; do
     echo
     echo "== Subindo a base do $nova: $b (o que já está de pé não é reconstruído)"
-    "$DIR/$b/$b.sh" subir
+    if base_opcional "$b"; then
+      "$DIR/$b/$b.sh" subir || aviso "a $b não subiu (base opcional do $nova): seguindo sem ela. Veja ../$b/$b.sh --help"
+    else
+      "$DIR/$b/$b.sh" subir
+    fi
   done
 
   echo

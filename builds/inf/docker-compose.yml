@@ -144,6 +144,8 @@ services:
   #     - ${I4_VIDEO:?defina I4_VIDEO}:/video/entrada.mp4:ro
 
   # ======================= I5 FORA DA BUILD (24/11/2026, decisão do usuário) =======================
+  # Desde 01/12/2026 o I5 volta à inf pela build ../inf_i5 (I5 aabe73b na GPU, P5 simulado pelo P3):
+  # os serviços abaixo (imagem do P3 em CPU, I5 d7b1379) ficam só como histórico.
   # O usuário tem uma build própria do I5 na placa (imagem ods-i5-gpu); a imagem do P3 em CPU
   # (ods-i5-cpu) saiu para liberar disco. Para voltar: descomente os serviços i5 e i5-audio abaixo
   # e o volume i5-cache no fim, e reative as linhas marcadas "I5 fora" no inf.sh.

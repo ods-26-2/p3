@@ -2,7 +2,9 @@
 # inf.sh — build "inf": todas as inferências (I1–I9) da placa (P3 / SIS-1).
 #
 # Desde 27/11/2026 a inf roda SOBRE as builds das aplicações da nuvem (o ../ods.sh trocar inf sobe
-# todas antes): inf_a4 (I1 + I2), inf_a1 (I8 contínuo), inf_a2 (I6 contínuo), inf_a8 (I7 contínuo).
+# todas antes): inf_a4 (I1 + I2), inf_a1 (I8 contínuo), inf_a2 (I6 contínuo), inf_a8 (I7 contínuo) e,
+# desde 01/12/2026, inf_i5 (I5 contínuo com o P5 simulado; base opcional: sem as engines do Whisper,
+# a troca avisa e segue).
 # Aqui ficam o I9 contínuo e o I3 da quadra de teste (sob demanda).
 #
 #   ./inf.sh               o mesmo que ./inf.sh subir
@@ -13,10 +15,12 @@
 #                          (padrão: INF_I1_EQUIPE e INF_I1_QUADROS do inf.env; equipes do I1:
 #                          VER5 placas, VER3/VER6 EPI, VER1 indústria, INV1 esporte)
 #   ./inf.sh i3            calibração da quadra de teste → ods.i3.calibration + ods.artifact.published
-#   (I6, I7 e I8 são os contínuos da inf_a2, da inf_a8 e da inf_a1: ../inf_aX/inf_aX.sh status)
-#   (I4 fora da build desde 27/11/2026 e I5 desde 24/11/2026: ver o docker-compose.yml)
+#   ./inf.sh i5 [ARQUIVO]  toca um áudio no P5 simulado da inf_i5 (= ../inf_i5/inf_i5.sh falar)
+#   (I5, I6, I7 e I8 são os contínuos da inf_i5, da inf_a2, da inf_a8 e da inf_a1: ../inf_xx/inf_xx.sh status)
+#   (I4 fora da build desde 27/11/2026: ver o docker-compose.yml)
 #   ./inf.sh contar        mensagens por tópico das inferências
-#   ./inf.sh testar        dispara I1 e I3, espera as mensagens novas de I2, I6, I7, I8 e I9 e
+#   ./inf.sh testar        dispara I1, I3 e o áudio do I5, espera as mensagens novas de I2, I5, I6, I7,
+#                          I8 e I9 e
 #                          confere cada tópico → resultados/aceite-inf-*.txt
 #   ./inf.sh log <serviço> acompanha o log de um serviço daqui (Ctrl+C para sair)
 #   ./inf.sh status        containers daqui e das builds da nuvem, memória, disco e Kafka
@@ -77,7 +81,8 @@ checar_i1() {
 
 # I6, I7 e I8: os contínuos das builds da nuvem (27/11/2026). build|serviço|o que faz
 NUVEM_SERVICOS=("inf_a2|i6|ods.i6.code_read|I6 QR do A2" "inf_a8|i7|ods.i7.plate_read|I7 placas do A8"
-                "inf_a1|i8|ods.industria.defeito_classificado|I8 peças do A1")
+                "inf_a1|i8|ods.industria.defeito_classificado|I8 peças do A1"
+                "inf_i5|i5|ods.i5.transcript|I5 fala do A7")
 # Tópicos dos contínuos que o checar_nuvem achou rodando (o teste só espera por esses)
 NUVEM_RODANDO=()
 
@@ -130,8 +135,8 @@ livre_ram_mb() {
 
 pos_subida() {
   echo
-  echo "I9 de pé. I1/I2 (inf_a4), I6 (inf_a2), I7 (inf_a8) e I8 (inf_a1) são das builds da nuvem."
-  echo "Para disparar: ./inf.sh i1 | i3 · tudo de uma vez, conferindo os tópicos: ./inf.sh testar"
+  echo "I9 de pé. I1/I2 (inf_a4), I5 (inf_i5), I6 (inf_a2), I7 (inf_a8) e I8 (inf_a1) são das builds da nuvem."
+  echo "Para disparar: ./inf.sh i1 | i3 | i5 · tudo de uma vez, conferindo os tópicos: ./inf.sh testar"
 }
 
 # ---------------------------------------------------------------- disparos
@@ -202,7 +207,7 @@ esperar_topicos() {   # esperar_topicos <segundos> <tópico>...: até todos tere
 
 testar() {
   etapa "Conferindo"
-  # I5 fora: voltar a conferir o i5 aqui
+  # I5: o da inf_i5 (01/12/2026), conferido no checar_nuvem
   # I2 fora (27/11/2026): o da inf_a4, conferido no checar_i1
   # I4 fora (27/11/2026): aceite_conferir i4-server i4 i6 i9
   aceite_conferir i9
@@ -226,7 +231,12 @@ testar() {
   pedir_i1 "$INF_I1_EQUIPE" "$INF_I1_QUADROS" "inf-teste-$ts"
   local cod_i3=0
   echo "-- I3";  rodar i3 i3  || cod_i3=$?
-  # I5 fora: echo "-- I5 (áudio como P5)"; rodar i5 i5-audio || cod_i5=$?
+  # I5 (01/12/2026): o contínuo da inf_i5 só transcreve o que o P5 simulado tocar
+  local cod_i5=-1
+  if [[ " ${NUVEM_RODANDO[*]} " == *" ods.i5.transcript "* ]]; then
+    echo "-- I5 (áudio no P5 simulado da inf_i5)"; cod_i5=0
+    "$ODS_DIR_BUILDS/inf_i5/inf_i5.sh" falar "${INF_I5_AUDIO:-audio4.ogg}" || cod_i5=$?
+  fi
   # I4 fora: echo "-- I4 (vídeo como webcam)"; rodar i4 i4-video || cod_i4=$?
 
   # I6, I7 e I8 publicam sozinhos (builds da nuvem): só esperamos as mensagens novas, juntas
@@ -264,13 +274,13 @@ testar() {
   # elif (( d > 0 )); then registrar T-I4 PASSOU "I4 sinais" "sign +$d, keypoints +$(delta ods.i4.keypoints), facial_marker +$(delta ods.i4.facial_marker)"
   # elif (( $(delta ods.i4.keypoints) > 0 )); then registrar T-I4 AVISO "I4 sinais" "sem sinal reconhecido; keypoints +$(delta ods.i4.keypoints)"
   # else registrar T-I4 FALHOU "I4 sinais" "nada publicado (dc logs i4 i4-server)"; fi
-  # I5 fora da build (24/11/2026): sem disparo nem conferência
-  registrar T-I5 AVISO "I5 transcrição" "I5 fora da build inf (comentado no docker-compose.yml)"
-  # d=$(delta ods.i5.transcript)
-  # if (( cod_i5 != 0 )); then registrar T-I5 FALHOU "I5 transcrição" "envio do áudio terminou com código $cod_i5"
-  # elif (( d > 0 )); then registrar T-I5 PASSOU "I5 transcrição" "$d mensagens (audio_chunk +$(delta ods.p5.audio_chunk))"
-  # elif [[ "$I5_MODO" == wake-word ]]; then registrar T-I5 AVISO "I5 transcrição" "nenhuma; modo wake-word: o áudio diz \"lexie\"?"
-  # else registrar T-I5 FALHOU "I5 transcrição" "nenhuma (dc logs i5)"; fi
+  # I5: contínuo da inf_i5 (01/12/2026). Prova de TensorRT e contrato: ../inf_i5/inf_i5.sh testar
+  d=$(delta ods.i5.transcript)
+  # Sem a inf_i5 de pé (base opcional: ex. engines do Whisper ainda não compiladas), só avisa
+  if (( cod_i5 < 0 )); then registrar T-I5 AVISO "I5 transcrição (inf_i5)" "o I5 da inf_i5 não está rodando (../inf_i5/inf_i5.sh engines e subir)"
+  elif (( cod_i5 != 0 )); then registrar T-I5 FALHOU "I5 transcrição (inf_i5)" "não consegui tocar o áudio no P5 simulado (código $cod_i5)"
+  elif (( d > 0 )); then registrar T-I5 PASSOU "I5 transcrição (inf_i5)" "$d transcrições (${INF_I5_AUDIO:-audio4.ogg})"
+  else registrar T-I5 FALHOU "I5 transcrição (inf_i5)" "nenhuma (../inf_i5/inf_i5.sh textos)"; fi
   # I6, I7 e I8: contínuos das builds da nuvem
   d=$(delta ods.i6.code_read)
   if (( d > 0 )); then registrar T-I6 PASSOU "I6 QR (inf_a2)" "$d leituras"
@@ -333,7 +343,7 @@ status() {
     echo "$d ($b): $([[ -n "$c" ]] && docker inspect -f '{{.State.Status}}, {{.RestartCount}} reinícios' "$c" || echo 'ausente')"
   done
   local ids
-  mapfile -t ids < <(for p in ods-inf ods-inf_a4 ods-inf_a1 ods-inf_a2 ods-inf_a8; do
+  mapfile -t ids < <(for p in ods-inf ods-inf_a4 ods-inf_a1 ods-inf_a2 ods-inf_a8 ods-inf_i5; do
     docker ps -q --filter label=com.docker.compose.project="$p"; done)
   (( ${#ids[@]} )) && docker stats --no-stream --format '  {{.Name}}: {{.MemUsage}}' "${ids[@]}" 2>/dev/null
   echo "Memória disponível: $(livre_ram_mb 2>/dev/null) MB"
@@ -353,8 +363,8 @@ case "${1:-subir}" in
   i3)     rodar i3 i3 ;;
   # I4 fora: i4)     rodar i4 i4-video ;;
   i4)     erro "o I4 está fora da build inf (27/11/2026); veja o docker-compose.yml" ;;
-  # I5 fora: i5)     rodar i5 i5-audio; echo "Transcrição em ods.i5.transcript em alguns segundos: ./inf.sh log i5" ;;
-  i5)     erro "o I5 está fora da build inf (24/11/2026); veja o docker-compose.yml" ;;
+  # I5 (01/12/2026): contínuo da inf_i5; aqui só se toca um áudio no P5 simulado dela
+  i5)     shift; exec "$ODS_DIR_BUILDS/inf_i5/inf_i5.sh" falar "$@" ;;
   i6|i7|i8)
           erro "o $1 é o contínuo da build $(case $1 in i6) echo inf_a2 ;; i7) echo inf_a8 ;; *) echo inf_a1 ;; esac) desde 27/11/2026 (../inf_aX/inf_aX.sh status | log | testar)" ;;
   contar) contar ;;
