@@ -13,7 +13,7 @@
 #                                  inf_a8: I7 contínuo para o A8, inf_a2: I6 contínuo para o A2,
 #                                  inf_a1: I8 contínuo para o A1, todas no Kafka da nuvem)
 #                                  a8_min: só a aplicação A8 (MySQL, backend, frontend da main) sobre o
-#                                  I7 da inf_a8; mantém as builds da nuvem de pé (01/12/2026)
+#                                  I7 da inf_a8; mantém de pé as builds da nuvem e a inf (01/12/2026)
 #                                  (a build permanente do I1 fica de pé e com a imagem)
 #                                  "trocar inf" mantém e sobe antes a inf_a4, a inf_a1, a inf_a2 e a
 #                                  inf_a8: a inf usa o I1/I2, o I8, o I6 e o I7 delas (27/11/2026)
@@ -58,8 +58,8 @@ convivem_com() {   # convivem_com <app>: builds que o "trocar <app>" não remove
   local n
   case "$1" in
     inf|inf_a1|inf_a2|inf_a4|inf_a8) for n in "${NUVEM[@]}"; do [[ "$n" != "$1" ]] && echo "$n"; done ;;
-    # a8_min (01/12/2026): só o A8 (sem GPU), sobre a inf_a8; não derruba as outras builds da nuvem
-    a8_min) for n in "${NUVEM[@]}"; do echo "$n"; done ;;
+    # a8_min (01/12/2026): só o A8 (sem GPU), sobre a inf_a8; não derruba as builds da nuvem nem a inf (I9)
+    a8_min) for n in "${NUVEM[@]}" inf; do echo "$n"; done ;;
   esac
   return 0
 }

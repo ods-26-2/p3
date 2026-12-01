@@ -223,7 +223,7 @@ O dono já mudou os listeners três vezes sem aviso. Se uma build parar de conec
 
 ### Build "a8_min": só a aplicação A8 na Jetson (01/12/2026; ainda não rodada na placa)
 
-- **Para a demonstração de sexta** (pedido da VER-5 e decisão do usuário, 01/12): `builds/a8_min/` (projeto `ods-a8_min`) sobe só MySQL, backend e frontend do A8 `main` `c2fe14c`, sem I7 próprio. A entrada é o I7 da `inf_a8`, e `./ods.sh trocar a8_min` sobe a `inf_a8` antes (`base_de`) e mantém as outras builds da nuvem. A `builds/a8` antiga (cadeia inteira) fica como está.
+- **Para a demonstração de sexta** (pedido da VER-5 e decisão do usuário, 01/12): `builds/a8_min/` (projeto `ods-a8_min`) sobe só MySQL, backend e frontend do A8 `main` `c2fe14c`, sem I7 próprio. A entrada é o I7 da `inf_a8`, e `./ods.sh trocar a8_min` sobe a `inf_a8` antes (`base_de`) e mantém as outras builds da nuvem e a `inf`. A `builds/a8` antiga (cadeia inteira) fica como está.
 - **Kafka da nuvem com grupo próprio** `A8-acesso-jetson` (`A8_KAFKA_GROUP_ID`): o A8 da nuvem usa `A8-acesso`, e com o mesmo grupo os dois dividiriam as leituras.
 - Diferenças do compose do repositório: segredos no `a8_min.secrets.env` (gerados na 1ª subida, como no `a8`), variáveis do backend no compose (sem `backend/.env`), `database.sql` em `docker-entrypoint-initdb.d` (o da `main` já traz a `Veiculo_Empresa`), sem `container_name`. O clone `SRC_DIR/a8` é o mesmo da `builds/a8` (`66af0ba`).
 - `./a8_min.sh testar`: T-A1–T-A8 (containers, `/api/health`, Expo, consumidor e grupo no broker, I7 da `inf_a8`, uma decisão nova no log, nada descartado). O banco começa vazio: sem cadastro, as decisões são `negado`. Guia: `validacao/a8_min/GUIA-BUILD-A8-MIN.md`.

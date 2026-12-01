@@ -21,7 +21,7 @@ e os dois recebem todas as leituras. Com o mesmo grupo, eles dividiriam as mensa
 ```bash
 cd /opt/ods/p3 && git pull
 cd builds
-./ods.sh trocar a8_min      # sobe a inf_a8 antes; mantém inf_a1, inf_a2 e inf_a4 (builds da nuvem)
+./ods.sh trocar a8_min      # sobe a inf_a8 antes; mantém inf_a1, inf_a2, inf_a4 e inf
 # ou, só esta build, com a inf_a8 já de pé:
 cd a8_min && ./a8_min.sh
 ```
