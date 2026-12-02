@@ -143,6 +143,10 @@ cd inf_i5 && ./inf_i5.sh      # no p3-main, só esta build (sem ./ods.sh trocar:
 
 O texto depende do Whisper e do áudio. O `audio4.ogg` é um exemplo da equipe, de 14,4 s a 48 kHz.
 
+## 5.1 Próximo passo sugerido: precisão mista
+
+**Sugestão anotada (02/12/2026), não feita:** recompilar o decoder (e, se preciso, o encoder) do Whisper em **precisão mista**. No `compilar_baixa_memoria.py`, depois do `parse_from_file`, percorrer a rede e pôr em FP32 as camadas de normalização (LayerNorm/`INormalizationLayer`), `Reduce`, `Pow` (elementwise) e `Softmax` (`layer.precision` e `set_output_type` em `trt.float32`, com `BuilderFlag.OBEY_PRECISION_CONSTRAINTS`, ou `PREFER_…` se a primeira falhar), mantendo o resto em FP16. Motivo: em FP16 o português entra em repetição até 448 tokens, e em FP32 (ONNX no notebook) o mesmo código para certo; o TensorRT avisa overflow de LayerNorm em FP16. Custos: outra janela de manutenção na placa (tela e VS Code desligados, `--parar-ods`, ~20–30 min); engine um pouco maior e mais lenta; a memória da compilação pode voltar a apertar. Alternativa: decoder inteiro em FP32 (mais garantido na qualidade, mais provável de não caber). Validar com `./inf_i5.sh testar` e conferindo o texto, não só se há texto. Também vale para o `p2-build` do SIS-1.
+
 ## 6. Pendências que esta build encontrou
 
 | Equipe | Pendência |
