@@ -94,11 +94,38 @@ while read -r url nome sha; do
   done
 done < /tmp/arquivos.txt
 
-echo "[P3] compilando (whisper_setup do I5; o decoder leva vários minutos e usa muita memória)"
 inicio=$(date +%s)
-# shellcheck disable=SC2086
-python3 -u src/whisper_setup.py --models-dir /modelos --engine-dir "$RAIZ" $FORCE
-echo "[P3] whisper_setup terminou em $(( $(date +%s) - inicio )) s"
+if [ "${WHISPER_COMPILADOR:-p2}" = p3 ]; then
+  # Compilador de pouca memória do P3 (compilar_baixa_memoria.py; ver o cabeçalho dele): os pacotes são
+  # os do whisper_setup (keep_outputs e write_package dele), só a compilação muda.
+  echo "[P3] preparando os pacotes com o whisper_setup do I5 (sem compilar)"
+  python3 - <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0, "src")
+import whisper_setup as w
+m = Path("/modelos")
+w.keep_outputs(m / w.DECODER_ONNX, m / w.DECODER_LOGITS_ONNX, w.DECODER_OUTPUTS)
+w.convert_sample(m)
+for nome, etapa in (("encoder", w.ENCODER), ("decoder", w.DECODER)):
+    w.write_package(m / "whisper-packages" / nome, etapa, m / etapa.onnx_name)
+print("[P3] pacotes prontos em /modelos/whisper-packages")
+PY
+  for etapa in encoder decoder; do
+    ref="whisper-small-$etapa-1.0.0"
+    if [ -d "$RAIZ/$ref" ] && [ -z "$FORCE" ]; then echo "[P3] $ref já pronta"; continue; fi
+    echo "[P3] compilando $ref com o compilador de pouca memória do P3 (workspace ${WHISPER_WORKSPACE_MB:-256} MB, nível ${WHISPER_NIVEL:-1})"
+    # shellcheck disable=SC2086
+    python3 -u /p3/compilar_baixa_memoria.py "/modelos/whisper-packages/$etapa" --engine-dir "$RAIZ" \
+      --workspace-mb "${WHISPER_WORKSPACE_MB:-256}" --nivel "${WHISPER_NIVEL:-1}" $FORCE
+  done
+  echo "[P3] compilação (P3) terminou em $(( $(date +%s) - inicio )) s"
+else
+  echo "[P3] compilando (whisper_setup do I5; o decoder leva vários minutos e usa muita memória)"
+  # shellcheck disable=SC2086
+  python3 -u src/whisper_setup.py --models-dir /modelos --engine-dir "$RAIZ" $FORCE
+  echo "[P3] whisper_setup terminou em $(( $(date +%s) - inicio )) s"
+fi
 
 chmod a+rX "$RAIZ/$ENC" "$RAIZ/$DEC"
 chmod -R a+rX "$RAIZ/$ENC" "$RAIZ/$DEC"

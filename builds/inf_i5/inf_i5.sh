@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # inf_i5.sh — build "inf_i5": I5 (fala → texto, Whisper na GPU) contínuo, no Kafka da nuvem (P3 / SIS-1).
 #
-#   ./inf_i5.sh engines [--parar-gpu|--parar-ods] [--forcar]
+#   ./inf_i5.sh engines [--parar-gpu|--parar-ods] [--pouca-memoria] [--forcar]
 #                            UMA VEZ, antes de subir: compila as engines do Whisper (encoder e decoder,
 #                                  FP16) em ENGINES_DIR, confere que carregam e transcreve um exemplo.
 #                                  Pula o que já está pronto. Exige WHISPER_DISCO_MIN_GB livres e
@@ -10,6 +10,9 @@
 #                                  religa no fim (as aplicações da nuvem ficam sem eles nesse tempo).
 #                                  --parar-ods: idem com TODOS os containers ods-* (também I9, I6, I8, I2
 #                                  e o a8_min), nunca o kafka da turma nem outros grupos.
+#                                  --pouca-memoria: compila com o compilar_baixa_memoria.py do P3 (API do
+#                                  P2; ONNX lido do arquivo, workspace WHISPER_WORKSPACE_MB, nível
+#                                  WHISPER_NIVEL) em vez do p2-build, que não compilou o decoder na placa.
 #                                  --forcar: recompila as duas. Log em resultados/engines-*.log
 #   ./inf_i5.sh              o mesmo que ./inf_i5.sh subir
 #   ./inf_i5.sh subir        confere a placa e as engines, baixa o código, constrói o que falta e sobe
@@ -154,13 +157,14 @@ religar_gpu() {
 }
 
 engines() {
-  local parar="" forcar=nao o
+  local parar="" forcar=nao compilador=p2 o
   for o in "$@"; do
     case "$o" in
       --parar-gpu) parar=gpu ;;
       --parar-ods) parar=todos ;;
+      --pouca-memoria) compilador=p3 ;;
       --forcar)    forcar=sim ;;
-      *) erro "opção desconhecida para engines: $o (use --parar-gpu, --parar-ods ou --forcar)" ;;
+      *) erro "opção desconhecida para engines: $o (use --parar-gpu, --parar-ods, --pouca-memoria ou --forcar)" ;;
     esac
   done
 
@@ -220,7 +224,8 @@ engines() {
   etapa "Compilando/conferindo as engines (o decoder leva vários minutos) → $log"
   echo "  se a sessão cair: rode de novo ./inf_i5.sh engines (pula a engine que já ficou pronta)"
   local cod=0
-  WHISPER_FORCAR=$forcar dc --profile engines run --rm -T whisper-engines < /dev/null 2>&1 | tee "$log" || cod=$?
+  echo "  compilador: $([[ $compilador == p3 ]] && echo "P3 de pouca memória (workspace ${WHISPER_WORKSPACE_MB:-256} MB, nível ${WHISPER_NIVEL:-1})" || echo 'p2-build do P2')"
+  WHISPER_FORCAR=$forcar WHISPER_COMPILADOR=$compilador dc --profile engines run --rm -T whisper-engines < /dev/null 2>&1 | tee "$log" || cod=$?
   religar_gpu
   echo; df -h / | tail -1
   grep -q '^\[P3\] PRONTO\|já estão prontas' "$log" \

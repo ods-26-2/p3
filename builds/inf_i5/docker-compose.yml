@@ -154,8 +154,15 @@ services:
       <<: *py-trt
       WHISPER_APAGAR_ONNX: ${WHISPER_APAGAR_ONNX:-sim}
       WHISPER_FORCAR: ${WHISPER_FORCAR:-nao}
+      # p2 = p2-build do P2 (padrão); p3 = compilar_baixa_memoria.py (./inf_i5.sh engines --pouca-memoria)
+      WHISPER_COMPILADOR: ${WHISPER_COMPILADOR:-p2}
+      WHISPER_WORKSPACE_MB: ${WHISPER_WORKSPACE_MB:-256}
+      WHISPER_NIVEL: ${WHISPER_NIVEL:-1}
+      # Carrega os módulos CUDA sob demanda (menos memória no contexto)
+      CUDA_MODULE_LOADING: LAZY
     volumes:
       - ./whisper_engines.sh:/p3/whisper_engines.sh:ro
+      - ./compilar_baixa_memoria.py:/p3/compilar_baixa_memoria.py:ro
       - ${ENGINES_DIR}:/opt/ods/engines
       - ${WHISPER_MODELOS_DIR:?defina WHISPER_MODELOS_DIR}:/modelos
 

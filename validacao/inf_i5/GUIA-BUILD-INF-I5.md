@@ -72,6 +72,7 @@ cd builds/inf_i5
 ./inf_i5.sh engines                       # recusa se faltar disco ou memória e diz por quê
 ./inf_i5.sh engines --parar-gpu           # para só os ods-* com GPU (I1, I7) só durante a compilação
 ./inf_i5.sh engines --parar-ods           # para TODOS os ods-* (I's e a8_min) só durante a compilação
+./inf_i5.sh engines --parar-ods --pouca-memoria   # compilador de pouca memória do P3 (ver abaixo)
 ```
 
 O que o comando faz:
@@ -98,6 +99,11 @@ Detalhes da execução:
 - **`--parar-gpu`:** para os containers `ods-*` que usam GPU (os desta build ficam de fora), esvazia o
   cache de páginas com `sudo` e religa os containers no fim, mesmo se a compilação falhar. Nesse
   intervalo, o A4, o A8 e o A5 da nuvem ficam sem as inferências da placa.
+- **`--pouca-memoria` (02/12/2026):** o `p2-build` compilou o encoder, mas não o decoder (NvMap error 12)
+  nem com 5,4 GB livres. O `compilar_baixa_memoria.py` do P3 usa a API do P2 0.2.0a3 (pacote, manifesto,
+  teste da engine) e troca só o que gasta memória: fixa os eixos num processo à parte, o TensorRT lê o
+  ONNX direto do arquivo, workspace de 256 MB (`WHISPER_WORKSPACE_MB`) e otimização nível 1 (`WHISPER_NIVEL`;
+  engine talvez um pouco mais lenta). A pasta gerada é a mesma do `p2-build`.
 - **Disco:** em 28/11 havia 4,8 GB livres, menos que os 8 GB pedidos. Antes de compilar, libere espaço:
   `docker system df`, as imagens antigas `ods-i5-cpu` e `ods-i4*` e o cache de build.
 - **Imagem existente:** em 24/11 havia na placa uma build própria do usuário com o nome `ods-i5-gpu`.
