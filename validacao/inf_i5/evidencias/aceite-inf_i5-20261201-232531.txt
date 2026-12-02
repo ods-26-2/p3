@@ -1,0 +1,18 @@
+Teste de aceitação da build inf_i5 — 2026-12-01 23:27:01 — ods-pc
+Kafka: 34.66.235.91:9093 · I5 aabe73b, modo continuo, origem mic_balcao_1 · áudio audio4.ogg · desde 2026-12-02T02:25:31Z
+Memória disponível: 2672 MB → 2114 MB
+
+T-I5C  PASSOU  I5 e P5 simulado contínuos, sem reinício   running; RestartCount i5 1, p5-sim 0
+T-P5S  PASSOU  P5 simulado tocou o áudio                   [P5-sim] fim de 20261201-232542-audio4.ogg: 718 blocos (até o bloco 2250)
+T-I5V  PASSOU  VAD separou fala e o Whisper respondeu       1 lote(s) transcrito(s) no log
+T-I5   PASSOU  transcrições em ods.i5.transcript          1 novas; 1ª: "Oi gente, tô tentando aqui e tô tentando aqui e tô tentando aqui e tô tentando a"
+T-I5G  PASSOU  Whisper na GPU (TensorRT)                    artifact_version whisper-small-decoder-1.0.0-fp16
+T-I5O  PASSOU  source_id = I5_ORIGEM (mic_balcao_1)         1 de 1
+T-C1   PASSOU  contrato ods.i5.transcript (validador do I5) 1 de 1 válidas
+
+Transcrições no log do I5 desde o início do teste:
+  [ 19.07s ->  33.76s] (conf: 0.92 | uncertain: False | 20130ms) => "Oi gente, tô tentando aqui e tô tentando aqui e tô tentando aqui e tô tentando aqui e tô tentando aqui e tô tentando aqui e tô tentando aqui e tô tentando aqui e Tô T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T T"
+
+Mensagens em ods.i5.transcript, todas as origens: 2 → 3
+
+Resumo: PASSOU 7, FALHOU 0, AVISO 0

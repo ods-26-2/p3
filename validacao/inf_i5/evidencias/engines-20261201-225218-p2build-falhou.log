@@ -1,0 +1,54 @@
+ Container ods-inf_i5-whisper-engines-run-b921d75fa052 Creating 
+ Container ods-inf_i5-whisper-engines-run-b921d75fa052 Created 
+[P3] TensorRT 10.3.0, P2 0.2.0a3
+[P3] whisper-small-encoder-1.0.0: carrega (whisper-small-encoder-1.0.0-fp16)
+[P3] whisper-small-decoder-1.0.0: ainda não existe
+[P3] já baixado (sha256 confere): whisper-small-encoder.onnx
+[P3] já baixado (sha256 confere): whisper-small-decoder.onnx
+[P3] já baixado (sha256 confere): whisper-tokenizer.json
+[P3] já baixado (sha256 confere): whisper-sample-44k.wav
+[P3] compilando (whisper_setup do I5; o decoder leva vários minutos e usa muita memória)
+já baixado: /modelos/whisper-small-encoder.onnx
+já baixado: /modelos/whisper-small-decoder.onnx
+já baixado: /modelos/whisper-tokenizer.json
+já baixado: /modelos/whisper-sample-44k.wav
+já compilado: /opt/ods/engines/whisper-small-encoder-1.0.0 (use --force para refazer)
+WARNING: pacote nvidia-jetpack não encontrado; campo 'jetpack' omitido
+INFO: compilando whisper-small-decoder-1.0.0 em FP16
+[libprotobuf WARNING google/protobuf/io/coded_stream.cc:604] Reading dangerously large protocol message.  If the message turns out to be larger than 2147483647 bytes, parsing will be halted for security reasons.  To increase the limit (or to disable these warnings), see CodedInputStream::SetTotalBytesLimit() in google/protobuf/io/coded_stream.h.
+[libprotobuf WARNING google/protobuf/io/coded_stream.cc:81] The total number of bytes read was 614860654
+WARNING: TensorRT: ModelImporter.cpp:420: Make sure input input_ids has Int64 binding.
+WARNING: TensorRT: DLA requests all profiles have same min, max, and opt value. All dla layers are falling back to GPU
+WARNING: TensorRT: Detected layernorm nodes in FP16.
+WARNING: TensorRT: Running layernorm after self-attention with FP16 Reduce or Pow may cause overflow. Forcing Reduce or Pow Layers in FP32 precision, or exporting the model to use INormalizationLayer (available with ONNX opset >= 17) can help preserving accuracy.
+NvMapMemAllocInternalTagged: 1075072515 error 12
+NvMapMemHandleAlloc: error 0
+NvMapMemAllocInternalTagged: 1075072515 error 12
+NvMapMemHandleAlloc: error 0
+autotuner.cpp:1017: CHECK_EQ(status, myelinSuccess) failed.
+  LHS: 21
+  RHS: 0
+Deserialization during autotuning failed. Error: [success]
+ERROR: TensorRT: Error Code: 9: Skipping tactic 0x0000000000000000 due to exception [autotuner.cpp:operator():1029] [impl.cpp:default_alloc:283] CUDA error 2 for 28311808-byte allocation.
+NvMapMemAllocInternalTagged: 1075072515 error 12
+NvMapMemHandleAlloc: error 0
+NvMapMemAllocInternalTagged: 1075072515 error 12
+NvMapMemHandleAlloc: error 0
+NvMapMemAllocInternalTagged: 1075072515 error 12
+NvMapMemHandleAlloc: error 0
+NvMapMemAllocInternalTagged: 1075072515 error 12
+NvMapMemHandleAlloc: error 0
+NvMapMemAllocInternalTagged: 1075072515 error 12
+NvMapMemHandleAlloc: error 0
+NvMapMemAllocInternalTagged: 1075072515 error 12
+NvMapMemHandleAlloc: error 0
+NvMapMemAllocInternalTagged: 1075072515 error 12
+NvMapMemHandleAlloc: error 0
+NvMapMemAllocInternalTagged: 1075072515 error 12
+NvMapMemHandleAlloc: error 0
+ERROR: TensorRT: [defaultAllocator.cpp::allocate::31] Error Code 1: Cuda Runtime (out of memory)
+WARNING: TensorRT: Requested amount of GPU memory (386840320 bytes) could not be allocated. There may not be enough free memory for allocation to succeed.
+ERROR: TensorRT: Error Code: 9: Skipping tactic 0x0000000000000000 due to exception [region-alloc.cpp:allocate:60] 386840320-byte region '__mye233493-consts' allocation failed.
+ERROR: TensorRT: IBuilder::buildSerializedNetwork: Error Code 10: Internal Error (Could not find any implementation for node {ForeignNode[ONNXTRT_castHelper.../proj_out/MatMul]}.)
+ERROR: compilação FP16 falhou: Error Code: 9: Skipping tactic 0x0000000000000000 due to exception [autotuner.cpp:operator():1029] [impl.cpp:default_alloc:283] CUDA error 2 for 28311808-byte allocation.; [defaultAllocator.cpp::allocate::31] Error Code 1: Cuda Runtime (out of memory); Error Code: 9: Skipping tactic 0x0000000000000000 due to exception [region-alloc.cpp:allocate:60] 386840320-byte region '__mye233493-consts' allocation failed.; IBuilder::buildSerializedNetwork: Error Code 10: Internal Error (Could not find any implementation for node {ForeignNode[ONNXTRT_castHelper.../proj_out/MatMul]}.)
+

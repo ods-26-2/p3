@@ -3,7 +3,9 @@
 Guia de execução e de teste da build `builds/inf_i5` (P3 · SIS-1), montada em 01/12/2026. Ela faz parte da
 `inf` geral: o `./ods.sh trocar inf` sobe esta build antes, como as `inf_aX`.
 
-**Estado (01/12/2026): ainda não rodada na Jetson.** O que foi validado no notebook:
+**Estado (02/12/2026): rodada na Jetson.** `./inf_i5.sh testar` PASSOU 7/0/0 (`validacao/inf_i5/evidencias/aceite-inf_i5-20261201-232531.txt`): `-fp16`, contrato 1/1. **Qualidade ruim:** o texto do `audio4.ogg` começa certo ("Oi gente, tô tentando aqui…") e entra em repetição até 448 tokens (20 s de Whisper para 14,7 s de áudio). Causa provável: decodificação gulosa do `whisper_demo.py` (P2, copiado pelo I5), sem proteção contra repetição; o FP16 pode contribuir. O teste confere só se há texto. O `i5` falha a 1ª carga por memória e entra na 2ª (RestartCount 1). Engines compiladas com `./inf_i5.sh engines --parar-ods --pouca-memoria` (o `p2-build` não compilou o decoder: `evidencias/engines-20261201-225218-p2build-falhou.log`); `jfk.wav` transcrito certo (conf 0,90, 929 ms, 1,2 GB de GPU).
+
+**Antes, no notebook (01/12):** O que foi validado no notebook:
 - `bash -n`/`sh -n` dos scripts;
 - YAML e interpolação das variáveis do compose;
 - `pyflakes` do `p5_sim.py` e do `contrato/validar_i5.py`;
