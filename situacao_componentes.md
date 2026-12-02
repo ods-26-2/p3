@@ -214,10 +214,10 @@ nuvem; o P3 não roda as aplicações nem os S's da nuvem.
 | **A2** Acesso | **Sim** | I6 contínuo (`inf_a2`) | QR de teste aceito pelas regras do A2, com a chave dele |
 | **A1** Indústria | **Sim, com dados sintéticos** | I8 contínuo (`inf_a1`) | Sempre os mesmos 4 eventos de exemplo; sem P7 |
 | **A5** EPI | **Só com o P3 disparando o I1** | I1 VER3 → I9 (`inf_a4` + `inf`) | O A5 não manda `START`; falta a calibração das câmeras dele |
-| **A3** Monitoramento | **Só com o P3 disparando o I1** | I1 VER6 → I2 (+ I9 pela classe pessoa) | O A3 não manda `START`. O I1 VER6 rodou na placa em 02/12 (150 quadros, `app-epi`); falta conferir a contagem do I2 e do I9 depois dele |
+| **A3** Monitoramento | **Só com o P3 disparando o I1** (conferido em 02/12) | I1 VER6 → I2 → S1 da nuvem; I9 | O A3 não manda `START`. Na placa, em 02/12 (04:15 UTC), `./inf.sh i1 VER6 150` → `ods.i1.detections` **+150**, `ods.i2.tracks` **+150**, `ods.i9.ppe_compliance` **+300** no Kafka da nuvem |
 | **A7** Restaurante | **Não** | (`inf_i5` parada) | Pronta para subir (7/0/0), mas o texto repete (FP16) e não há P5 real |
 | **A6** Libras | **Não** | (I4 fora) | Ver o I4 na tabela geral |
 
 **Contemplados pelos serviços de pé:** A8, A4, A2 e A1 (A1 sintético), sem depender do P3. A5 e A3 ficam contemplados quando o
-P3 pede o I1 no teste deles. A7 e A6 não estão contemplados.
+P3 pede o I1 no teste deles (os dois caminhos conferidos na placa em 02/12: VER3 → 300 do I9; VER6 → 150 do I2 e 300 do I9). A7 e A6 não estão contemplados.
 
