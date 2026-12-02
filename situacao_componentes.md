@@ -1,7 +1,8 @@
 # Situação dos componentes da build `inf` (P3 · SIS-1)
 
-**Atualizado em 28/11/2026,** com os testes rodados na Jetson nesse dia (I7 e I4 revistos nos repos em 01/12). Os commits foram conferidos
-em 27/11 contra a ponta de todas as branches de cada repositório.
+**Atualizado em 02/12/2026:** estado da Jetson pelo `./inf.sh status` desse dia (§0), situação da SIS-2 e da VER-4 (§5) e
+A's atendidos pelo que está de pé (§6). Os commits de todas as builds ativas foram conferidos em 02/12 contra a ponta de todas
+as branches de cada repositório: **nenhuma build precisa ser atualizada**. Os testes de aceitação mais recentes estão em §0.1.
 
 A build `inf` reúne todas as inferências da Jetson. Desde 27/11 ela roda sobre as builds das
 aplicações da nuvem:
@@ -12,35 +13,60 @@ aplicações da nuvem:
 | `inf_a1` | I8 |
 | `inf_a2` | I6 |
 | `inf_a8` | I7 |
-| `inf_i5` | I5 contínuo (Whisper na GPU) + P5 simulado pelo P3 (01/12/2026; ainda não rodada na placa) |
+| `inf_i5` | I5 contínuo (Whisper na GPU) + P5 simulado pelo P3 (01/12/2026; validada na placa em 02/12; **parada desde 02/12**) |
 | `inf` | I9 contínuo e I3 sob demanda |
 
 O comando `./ods.sh trocar inf` sobe as seis (a `inf_i5` é opcional: sem as engines do Whisper, a troca
 avisa e segue). O I4 está fora da build, por decisão do usuário.
 
-## 0. Estado na placa em 28/11/2026 (Jetson, Kafka da nuvem)
+## 0. Estado na placa em 02/12/2026 (Jetson, Kafka da nuvem)
 
-| Build | Serviço | Estado | Teste de aceitação (28/11) | Evidência |
+Fonte: `./inf.sh status` rodado pelo usuário no `/opt/ods/p3-main` em 02/12, depois da limpeza do disco, do `fstrim` e da
+compilação do Whisper. Os serviços com 0 reinícios foram parados e religados pelo `./inf_i5.sh engines --parar-ods` nessa
+madrugada (o I9 aparece "Up About an hour"). **Não foram testados de novo depois de religados:** o "funciona" abaixo vem do
+estado do container e do último teste de cada build (§0.1).
+
+| Build | Serviço | De pé? | Funciona como deveria? | Atende quem consome? |
+|---|---|---|---|---|
+| `inf_a4` | I1 `3b2a9cc` (orquestrador, GPU) + I2 `5f4957c` | **sim**, 0 reinícios | Sim: último aceite 10/10 (nuvem, 25/11); T-I1, T-I1M e T-I2 na `inf` (28/11) | **A4:** sim (o A4 manda `START`/`HEARTBEAT` para o INV1). **A5/A3:** só quando o P3 pede o I1 (`./inf.sh i1 VER3`/`VER6`) |
+| `inf_a8` | I7 `9e24056` contínuo (GPU), `cam0.mp4` em laço | **sim**, 0 reinícios | Sim: aceite 5/0/0 (28/11), `-fp16` | **A8 da nuvem** e o `a8_min` da placa (o `a8_min` decidiu sobre leitura nova do I7 em 01/12) |
+| `inf_a2` | I6 `89143c9` contínuo (QR do A2, `cam0`) | **sim**, 0 reinícios | Sim: aceite 5/0/0 (28/11), QR aceito pelas regras do A2 (válido até 27/12/2026) | **A2:** sim. A chave de teste (`"a"` × 32) é a do A2 da nuvem, porque o web-app dele emite os QR com ela fixa (conferido em 02/12) |
+| `inf_a1` | I8 `051851f` contínuo (4 eventos de exemplo a cada 60 s) | **sim**, 0 reinícios | Sim, como previsto: aceite 3/0/0 (01/12, depois da queda de energia) | **A1:** sim, com eventos **SINTÉTICOS** (sem modelo treinado no I8) |
+| `inf` | I9 `249ac83` contínuo; I3 sob demanda | **sim** (I9 "Up About an hour") | Sim: aceite 8/0/2 (28/11); o I9 só publica quando o I1 roda VER3/VER6 | **A5** (e A3 pela classe pessoa): só quando o P3 pede o I1 VER3/VER6. I3: a `cal-INV1-1` do A4 já está publicada |
+| `inf_i5` | I5 `aabe73b` (Whisper na GPU) + P5 simulado | **não** (parada de propósito em 02/12) | Validada: aceite **7/0/0** (02/12), `-fp16`; **o texto em português entra em repetição** (engine FP16) | **A7: não, no momento.** Parada porque, de pé, a placa ficou no limite da memória; sem P5 real, só transcreve o que o P3 tocar (`./inf_i5.sh falar`) |
+| `a8_min` | A8 `c2fe14c` (MySQL, backend, frontend) | **a conferir** (o `./inf.sh status` não lista essa build; foi parada e religada pelo `--parar-ods`) | Último teste 9/1 (01/12; o T-A3 falhou só por tempo do Expo, já corrigido) | Demonstração da VER-5 na placa (grupo `A8-acesso-jetson`) |
+
+Conferir o `a8_min`: `docker ps --filter name=a8_min --format '{{.Names}} {{.Status}}'`.
+
+**Recursos (02/12):** memória disponível 2,9 GB com a `inf_i5` parada (com ela de pé, chegou a ~2,1 GB e a primeira carga do
+Whisper falha por memória). **Disco: 8,5 GB livres (86%)**, depois da limpeza de 01/12 (4,2 → 12 GB) e das engines do Whisper
+(~1,6 GB). Em 02/12 a placa ficou muito lenta: o cartão SD gravava a ~71 ms por gravação síncrona depois de vários GB gravados e
+apagados; `sudo fstrim -v /` liberou 3,8 GiB e voltou a ~9 ms (lição no CLAUDE.md §6).
+
+### 0.1 Testes de aceitação mais recentes
+
+| Build | Serviço | Estado | Teste de aceitação | Evidência |
 |---|---|---|---|---|
 | `inf_a4` | I1 (orquestrador, GPU) + I2 | de pé, 0 reinícios | dentro da `inf`: T-I1, T-I1M e T-I2 PASSOU (150 detecções, 150 trilhas) | `validacao/inf/evidencias/aceite-inf-20261128-120314.txt` |
 | `inf_a8` | I7 `9e24056` contínuo (GPU) | de pé, 0 reinícios, 933 voltas do `cam0.mp4` | **5/0/0** (9 placas, `-fp16`, 0,1 s, 9/9 no contrato) | `validacao/inf_a8/evidencias/aceite-inf_a8-20261128-120413.txt` |
 | `inf_a2` | I6 contínuo (QR do A2, `cam0`) | de pé, 0 reinícios | **5/0/0**, 1ª vez na placa (QR aceito pelas regras do A2, válido até 27/12/2026) | `validacao/inf_a2/evidencias/aceite-inf_a2-20261128-120509.txt` |
 | `inf_a1` | I8 contínuo (eventos de exemplo) | de pé, 0 reinícios | **3/0/0**, 1ª vez na placa (4/4 no validador do A1) | `validacao/inf_a1/evidencias/aceite-inf_a1-20261128-120553.txt` |
 | `inf` | I9 `249ac83` contínuo; I3 sob demanda | I9 de pé há 15 h | **8/0/2** (os 2 AVISOS são o I4 e o I5, fora) | `validacao/inf/evidencias/aceite-inf-20261128-120314.txt` |
+| `inf_a1` (01/12) | I8 contínuo | de pé depois da queda de energia | **3/0/0** | `validacao/inf_a1/evidencias/aceite-inf_a1-20261201-181656.txt` |
+| `inf_i5` (02/12) | I5 + P5 simulado | de pé no teste; parada depois | **7/0/0**, `-fp16`, contrato 1/1; texto com repetição | `validacao/inf_i5/evidencias/aceite-inf_i5-20261201-232531.txt` |
 
 **Fora da placa:** o I4, por decisão do usuário; ele depende de uma fonte de vídeo que não seja webcam
-(ver a tabela geral). O I5 voltou em 01/12 pela build `inf_i5` (escrita e simulada no notebook; falta
-compilar as engines do Whisper na placa e rodar o teste).
+(ver a tabela geral). O I5 está pronto na `inf_i5` (engines compiladas e aceite 7/0/0 em 02/12), mas parado.
 
 **Recursos (28/11):** RAM disponível 2,5 GB; o I7 é o maior consumidor (516 MiB), seguido do I1
-(344 MiB). **Disco: 4,8 GB livres (92%), perto do limite de 4 GB.** Imagens sem uso que podem sair:
-`ods-i9:8ae3933…` e `ods-i7-gpu:1441bbb…`.
+(344 MiB). Disco 4,8 GB livres (92%) nessa data; as imagens sem uso saíram na limpeza de 01/12.
 
 **Observado no Kafka da nuvem durante os testes:**
-- `ods.i6.image_analysis` tem 1,2 milhão de mensagens (+233 em ~1 min): o I6 publica uma análise por
-  quadro do vídeo em laço;
-- `ods.p5.audio_chunk` tem 734 mensagens, de alguém fora do P3, sem novas durante o teste. Isso abre
-  um caminho para o I5 (`P5_INPUT_MODE=kafka`), a confirmar com a VER-4 e a SIS-2;
+- `ods.i6.image_analysis` tem 1,2 milhão de mensagens (+233 em ~1 min). **Não é da placa** (conferido em
+  02/12): a `inf_a2` roda só o `DetectorQR/leitor.py`, que publica `ods.i6.code_read`. É um "Analisador de
+  imagem" do I6 rodando fora; a VER-2 limitou a taxa na `develop` `ffc2043` (28/11), ainda fora da `main`;
+- `ods.p5.audio_chunk` tem 734 mensagens, de alguém fora do P3, sem novas durante o teste. O I5 da
+  `inf_i5` não usa esse caminho (lê a memória compartilhada), e o consumidor Kafka do I5 exige outro envelope;
 - `ods.i1.command` cresce sem pedido do P3 (5069 → 5081 em 4 min): alguém na nuvem, provavelmente o
   A4, está comandando o I1.
 
@@ -73,8 +99,8 @@ build ainda não rodada na placa; **fora** = fora da build por decisão do usuá
 | **I2** rastreio (INV-1) | `inf_a4`, contínuo | `5f4957c` (sem mudança) | **sim** (Jetson 25/11, 27/11, 28/11) | `I2/tests` (unittest) | 35/35 (Jetson 24/11); T-I2 PASSOU (Jetson 28/11) | Nenhuma | — |
 | **I3** calibração (INV-1) | `inf`, **sob demanda** (artefato: publica uma vez por câmera e versão) | `0a7f944` (sem mudança) | **sim** (Jetson 27/11 e 28/11, T-I3) | `I3/tests` (unittest); T-I3 do aceite | 33/33 (Jetson 24/11); T-I3 PASSOU (27/11, 28/11) | **Não impede subir.** O A5 (`fe2b9a1`, 27/11) agora lê `ods.i3.calibration` por câmera. Ninguém publicou a calibração das câmeras do A5: as zonas dele vão em pixels | VER-3 enviar as correspondências (ou a imagem do piso) das câmeras do A5 com o `source_id` delas; o P3 roda o I3 com `--source-id`/`--versao` dessas câmeras |
 | **I4** Libras (INV-2) | **fora** (comentado no compose) | `503f64b` → `d6a2185` (27/11: modelo final, `--min-confidence`, `ao_vivo_local.py`) → **`29ddb21`** (01/12: modo CALIBRADO por DTW, `pipeline/libre_se/`, `pipeline/live/ao_vivo_calibrado.py` e `calibrar_libre_se.py`; a equipe diz no código que o `model_versao_final.pt` acerta "quase zero ao vivo") | **fora**, e **não pronto** (conferido no repo em 01/12, sem rodar). O `503f64b` subiu na placa em 24/11; o `d6a2185` e o `29ddb21` não foram construídos | `tests/` (pytest) | 74/77 com o `503f64b` (Jetson 24/11). **Falha esperada:** os 3 testes de parquet falham, porque o `pyarrow` 26 exige numpy 2. O `requirements-i4.txt` não mudou no `d6a2185`, então a falha continua | (a) `pyarrow>=15` sem teto (com `numpy<2`) e `mediapipe>=0.10.14` sem versão fixa; (b) o A6 precisa de sinais contínuos, mas o ao vivo só recebe quadros de uma webcam pelo websocket (`webcam.py`). O `ao_vivo_local.py` só abre câmera por índice ou URL `http/rtsp`, não arquivo; (c) repo `s6` vazio (o S6 está em `i4/s6_synthesis`); (d) **`29ddb21` não parte:** `ao_vivo_calibrado.py` e `calibrar_libre_se.py` importam `abrir_fonte` de `pipeline.live.ao_vivo_local`, que não existe em nenhum commit (ImportError); (e) nenhuma calibração no repo (`pipeline/libre_se/calibracao/<usuario>/` não existe): o modo para com "Calibre primeiro". A calibração é interativa (webcam + teclado, 65 palavras × 5 por pessoa), feita no PC de cada um; (f) `requirements-i4.txt`, `dockerfile.python` e `docker-compose.yml` iguais aos do `d6a2185`: o compose da equipe ainda sobe o modo antigo | (a) INV-2: fixar `pyarrow==17.0.0` (como no S6) e a versão do `mediapipe`; (b) aceitar caminho de arquivo no `ao_vivo_local.py` (o `cv2.VideoCapture` já abre), ou o P3 manter o `i4-video` em laço como fonte; (c) mover o S6 para o repo `s6`; (d) INV-2: commitar a `abrir_fonte` no `ao_vivo_local.py`; (e) INV-2: commitar as calibrações e dizer qual modo vai na demonstração (calibrado ou modelo geral) e com que vídeo; depois disso o P3 monta um serviço contínuo do `ao_vivo_calibrado --publish` com vídeo em laço |
-| **I5** fala (VER-4) | `inf_i5` (01/12/2026), contínuo, Whisper na GPU, **P5 simulado pelo P3**; **placa 02/12: 7/0/0**, texto com repetição | `d7b1379` → `aabe73b` (27/11) | **sim** (Jetson 02/12, `aabe73b`, nuvem): engines compiladas pelo P3 (`--pouca-memoria`), aceite 7/0/0, `-fp16`; transcrição entra em repetição até 448 tokens por causa da engine FP16 (em ONNX FP32 o mesmo código transcreve certo, notebook 02/12) | `tests/` (pytest, 34) | 30/34 (**notebook** 27/11, Python 3.10, sem torch, como a imagem da Jetson). **Falhas:** 2 testes de VAD (sem torch, o Silero não carrega e o VAD cai para energia: a imagem da Jetson roda **sem Silero**) e 2 de `captured_at`, que pedem `librosa`, ausente dos requirements | (a) **P5 sem serviço**: o I5 lê o áudio por memória compartilhada (`/dev/shm/jetson_audio_stream_raw`), e o repo `p5` só tem um script de gravação, sem memória compartilhada nem Kafka; (b) engines `whisper-small-encoder/decoder-1.0.0` não compiladas na placa; (c) VAD sem Silero na imagem; (d) `librosa` não declarado | (a) SIS-2: publicar o P5 como serviço (ou, até lá, o P3 sobe o I5 com `P5_INPUT_MODE=kafka` e o `mock_p5_producer.py` em laço); (b) SIS-1/P3: `examples/whisper_setup.py` do P2 na placa (~1 GB, FP16), com disco e RAM medidos antes; (c) VER-4: carregar o Silero ONNX pelo `onnxruntime`, já instalado, sem torch, ou falhar na partida em vez de cair para energia; (d) VER-4: pôr `librosa` no `requirements-dev.txt` |
-| **I6** QR (VER-2) | `inf_a2`, contínuo (vídeo de QR do A2 em laço, `cam0`) | main `89143c9` (sem mudança; a `develop` é mais antiga) | **sim** (Jetson 28/11, `inf_a2`, Kafka da nuvem) | `DetectorQR/test_i6.py` (unittest, desde 25/11; o P3 passou a rodar como R-I6) | 18/18 (**notebook** 27/11); aceite `inf_a2` **5/0/0** (Jetson 28/11) | **Não impede subir** em modo teste. (a) Falta confirmar a chave AES que o A2 da nuvem usa; (b) no modo P4, o `leitor.py` da main procura o socket `/tmp/VER2`, mas o P4 cria `/tmp/p4_file_shm` (a `develop` tinha o certo); (c) `ods.i6.image_analysis` já tem 1,2 milhão de mensagens na nuvem (publica por quadro, +233/min em 28/11) | (a) VER-2 informar a chave (o P3 põe no `inf_a2.secrets.env`); (b) VER-2: voltar a `"video": "/tmp/p4_file_shm"` ou ler de variável; (c) VER-2: publicar análise só com código lido, ou com limite de taxa |
+| **I5** fala (VER-4) | `inf_i5`, contínuo, Whisper-small FP16 na GPU, **P5 simulado pelo P3**; **parada desde 02/12** | `aabe73b` (única branch; sem mudança em 02/12) | **sim** (Jetson 02/12, nuvem): engines compiladas pelo P3 (`--pouca-memoria`; o `p2-build` não compilou o decoder), aceite **7/0/0**, `-fp16`, `jfk.wav` transcrito certo | `tests/` (pytest, 34); aceite `inf_i5` (T-I5C, T-P5S, T-I5V, T-I5, T-I5G, T-I5O, T-C1) | 30/34 (**notebook** 27/11; 2 de VAD sem Silero, 2 pedem `librosa`); aceite 7/0/0 (Jetson 02/12). **O texto do `audio4.ogg` entra em repetição até 448 tokens** na engine FP16; o mesmo código em ONNX FP32 (notebook 02/12) transcreve certo e para em 36–56 tokens | (a) **P5 real incompatível:** o `p5` novo (01/12) usa buffer circular em `jetson_audio_ring_shm`; o I5 lê uma posição só em `jetson_audio_stream_raw` (§5); (b) a repetição é da **engine FP16** (P3/SIS-1), não da VER-4; (c) a placa fica no limite da memória com o I5 de pé (1ª carga falha, entra na 2ª); (d) VER-4: `P2_BACKEND`/`PYTHONPATH` do `tensorrt` fora do `Dockerfile.jetson`; consumidor SHM não reconecta; `.ogg` Opus de exemplo não abrem na Jetson; VAD sem Silero; `librosa` | (a) SIS-2 e VER-4 combinarem o formato (ou um adaptador do P3 do buffer circular para uma posição); (b) **precisão mista** na compilação (normalizações/Reduce/Pow/Softmax em FP32): anotada, não feita (CLAUDE.md §5); (c) decidir quais I's ficam sempre de pé quando o I5 voltar; (d) recados à VER-4 (CLAUDE.md §8) |
+| **I6** QR (VER-2) | `inf_a2`, contínuo (vídeo de QR do A2 em laço, `cam0`) | main `89143c9` (sem mudança; a `develop` é mais antiga) | **sim** (Jetson 28/11, `inf_a2`, Kafka da nuvem) | `DetectorQR/test_i6.py` (unittest, desde 25/11; o P3 passou a rodar como R-I6) | 18/18 (**notebook** 27/11); aceite `inf_a2` **5/0/0** (Jetson 28/11) | **Não impede subir** em modo teste. (a) ~~Chave AES do A2 da nuvem~~: resolvida em 02/12 (o web-app emite com `b"a"*32` fixo, a mesma da `inf_a2`); (b) no modo P4, o `leitor.py` da main procura o socket `/tmp/VER2`, mas o P4 cria `/tmp/p4_file_shm`; (c) `ods.i6.image_analysis` (1,2 milhão) **não vem da placa**: é o analisador de imagem rodando fora | (b) VER-2: voltar a `"video": "/tmp/p4_file_shm"` ou ler de variável; (c) VER-2: levar o limite de taxa da `develop` `ffc2043` para a `main` |
 | **I7** placas (VER-5) | `inf_a8`, contínuo, detector na GPU (`cam0.mp4` em laço, `cam-entrada`) | **development `9e24056`** (26/11; antes main `1441bbb`). A `development` contém toda a main e acrescenta validação do contrato antes de publicar, `SALVAR_MOSAICOS` e leitura ao vivo | **sim** (Jetson 28/11, `9e24056`, nuvem; 933 voltas sem reinício) | Sem suíte no repo; aceite `inf_a8` (T-I7C, T-I7, T-I7G, T-I7T, T-C1) | Aceite `inf_a8` **5/0/0** com o `9e24056` (Jetson 28/11: 9 placas, `-fp16`, 9/9 no contrato); 5/0/0 com o `1441bbb` (27/11) | Nenhuma que impeça. O `VER5.mp4` da SIS-2 tem placas estrangeiras, e o I7 descarta todas (por isso o P3 usa o `cam0.mp4`); a câmera real do P4 não funciona | VER-5 (01/12): `development` mesclada na `main` (`7cd86d2`, só docs além do `9e24056`, conferido em 01/12: **não justifica refazer a imagem**; a troca fica para uma reconstrução planejada). O `source_id` `<CNPJ>/cam-entrada` (filtro por empresa no A8) é opcional e só muda o compose, sem reconstruir. Vídeo com placas brasileiras enviado à SIS-2 |
 | **I8** peças (VER-1) | `inf_a1`, contínuo (4 eventos de exemplo a cada 60 s) | main `051851f` (sem mudança; `develop` `c182e21`) | **sim** (Jetson 28/11, `inf_a1`, Kafka da nuvem) | Suíte de contrato e do publicador (CMD da imagem); T-C1 da `inf_a1` com o validador do A1 | 139 passed (Jetson 24/11); aceite `inf_a1` **3/0/0**, 4/4 no validador do A1 (Jetson 28/11) | **Não impede subir**, mas **os eventos são SINTÉTICOS**: o repo não tem imagens nem manifesto do modelo (sprint 3). O A1 consome `ods.industria.defeito_classificado` (na 6c: `ods.i8.piece_analysis`) | VER-1: publicar o modelo treinado e um replay com imagens reais (o `replay.py` já faz a inferência pelo P2), e alinhar o tópico com a 6c/B1 |
 | **I9** EPI (VER-3) | `inf`, contínuo | `8ae3933` → **`249ac83`** (27/11: Dockerfile da equipe, lotes, B3 externo) | **sim** (Jetson 28/11, `249ac83`, de pé há 15 h) | `I9/tests` (unittest) | 138/138 (**notebook** 27/11, `249ac83`); T-I9 PASSOU, 300 mensagens (Jetson 28/11) | **Não impede subir.** Só publica quando o I1 roda VER3 ou VER6. Hoje só o P3 pede essas equipes (veja o I1, item a) | No teste do A5, o P3 pede o I1 VER3 (`./inf.sh i1 VER3`); depois, a VER-3 mandar o `START` |
@@ -85,8 +111,9 @@ build ainda não rodada na placa; **fora** = fora da build por decisão do usuá
 |---|---|---|---|
 | **P2** runtime (SIS-1) | I1 e I7 (biblioteca dentro da imagem, 0.2.0a1 [trt]); I5 (0.2.0a3) | Release 0.2.0a3 já tem Whisper. As imagens do I1 e do I7 seguem na 0.2.0a1, que funciona | Não (o I5 depende das engines do Whisper) |
 | **B5** artefatos (MOD-1) | I1 e I7 (pacotes `app-*` da develop do I1; engines compiladas na placa pela `inf_a4`) | Engines prontas em `/var/lib/ods/engines` | Não |
-| **P4** vídeo (SIS-2) | Opcional para I1, I6 e I7 (todas leem arquivo nas builds do P3) | `2b136d1` (27/11) toca MP4 em laço. Pendências: `timestamp` nulo no modo arquivo, socket fixo `/tmp/p4_file_shm`, `source_id` fixo `file_<arquivo>` | Não |
-| **P5** áudio (SIS-2) | I5 (memória compartilhada ou `ods.p5.audio_chunk`) | Repo só com script de gravação | **Sim, para o I5** |
+| **P4** vídeo (SIS-2) | Opcional para I1, I6 e I7 (todas leem arquivo nas builds do P3) | `2b136d1` (27/11; sem mudança em 02/12) toca MP4 em laço; não está rodando na placa (conferido em 02/12). Pendências: `timestamp` nulo no modo arquivo, socket fixo `/tmp/p4_file_shm`, `source_id` fixo `file_<arquivo>` | Não |
+| **P5** áudio (SIS-2) | I5 (memória compartilhada ou `ods.p5.audio_chunk`) | `1b0d524` (01/12): produtor/consumidor por memória compartilhada, mas em buffer circular e com outro nome de segmento: **o I5 não lê** (§5) | **Sim, para o I5 com áudio real.** A `inf_i5` usa o P5 simulado do P3 |
+| **P7** pan-tilt (SIS-2) | A1 e A4 (6c) | `a4698d9` (09/10): só o driver `pantilt_driver.py`, sem Kafka | Não sobe nada na placa; A1 e A4 ficam sem mover a câmera |
 | **B3** barramento (TRA-1) | Todos (Kafka da nuvem `34.66.235.91:9093`) | Caiu em 23 e 25/11; sem autenticação | Não, enquanto estiver ligado |
 
 ## 2. Sob demanda × contínuo: revisão de 27/11/2026
@@ -103,21 +130,21 @@ O critério é o que cada A da nuvem consome hoje, no código.
 | I8 | sob demanda | **contínuo** (`inf_a1`) | O A1 espera eventos chegando |
 | I9 | contínuo | contínuo (`inf`) | Consome o I1; só há saída quando o I1 roda VER3/VER6, o que o P3 pede no teste do A5 |
 | I4 | fora | fora | O A6 precisa dele **contínuo**. Quando voltar, sobe como serviço contínuo, com uma fonte em laço |
-| I5 | fora | **contínuo** (`inf_i5`, 01/12) | O A7 espera transcrições a qualquer momento. A fonte é o P5 simulado, que só toca áudio quando pedido (`./inf_i5.sh falar`), para não mandar pedidos falsos ao A7 |
+| I5 | fora | **contínuo** (`inf_i5`, 01/12); **parado desde 02/12** | O A7 espera transcrições a qualquer momento. A fonte é o P5 simulado, que só toca áudio quando pedido (`./inf_i5.sh falar`), para não mandar pedidos falsos ao A7. Parado por memória e pela repetição do texto |
 
 ## 3. O que falta
 
 Na placa (P3, com o usuário):
-1. **Disco:** remover as imagens sem uso `ods-i9:8ae3933…` e `ods-i7-gpu:1441bbb…`, e os volumes
-   antigos `ods-inf_i7-*`, para sair do limite de 4,8 GB.
+1. ~~Disco~~: feito em 01–02/12 (limpeza 4,2 → 12 GB; `fstrim`; hoje 8,5 GB livres).
 2. Rodar as suítes das equipes nas imagens novas: `validacao/inf/testar-inf-repos.sh` (I9 `249ac83` e
    R-I6 ainda não rodados na placa).
-3. `ods.i6.image_analysis` cresce sem parar. Se a VER-2 não limitar, parar o `i6` da `inf_a2` quando o
-   A2 não estiver em teste.
+3. ~~`ods.i6.image_analysis`~~: não é da placa (02/12).
+4. **I5:** recompilar o decoder (e talvez o encoder) do Whisper em precisão mista (anotado, não feito) e decidir se a `inf_i5`
+   volta a ficar de pé e com quais outros I's, por causa da memória.
+5. Conferir o `a8_min` depois do `--parar-ods` e rodar `./a8_min.sh testar` com a espera do Expo corrigida.
 
 Com as equipes (recados ainda não enviados): VER-3 e VER-6 (mandar o `START` ao I1, quando quiserem
-dispensar o P3), SIS-2 (vídeos VER3/VER6 na pasta lida pelo I1), VER-3 (calibração das câmeras do A5), VER-2 (chave do A2 na nuvem, socket `/tmp/VER2`, taxa do
-`image_analysis`), VER-4 e SIS-2 (P5; quem publica o `ods.p5.audio_chunk`), INV-2 (`pyarrow`,
+dispensar o P3), SIS-2 (vídeos VER3/VER6 na pasta lida pelo I1), VER-3 (calibração das câmeras do A5), VER-2 (socket `/tmp/VER2`, levar o limite do `image_analysis` para a `main`), VER-4 e SIS-2 (formato do P5 × I5; §5), INV-2 (`pyarrow`,
 `mediapipe`, `abrir_fonte` e calibrações do `29ddb21`), VER-1 (modelo do I8). (A VER-5 mesclou a `development` do I7 em 01/12.)
 
 ## 4. Aplicações prontas, em teoria, para rodar na nuvem
@@ -131,14 +158,14 @@ das aplicações em 27/11/2026.
 |---|---|---|---|---|---|
 | **A8** Estacionamento (VER-5) | `main` `c2fe14c` (01/12: `develop` mesclada; CNPJ no `source_id`, saída própria, filtro por empresa, sem root) | `ods.i7.plate_read` (`cam-entrada`) | `inf_a8` | **Pronta.** I7 `9e24056` de pé na placa, 5/0/0 no Kafka da nuvem (28/11) | Nada da placa (o `cam-entrada` sem CNPJ continua aceito). **01/12:** Docker da placa parado depois da queda de energia: sem leituras na nuvem até religar. Para sexta, `builds/a8_min` (A8 na placa, grupo `A8-acesso-jetson`) |
 | **A4** Esporte (INV-1) | `main` `c280dea` (a `a4-campeonato` ainda tem 1 commit fora) | `ods.i1.command` → `ods.i1.detections` (INV1), `ods.i2.tracks`, `ods.i3.calibration`; o `ods.s1.position` vem do S1 da nuvem | `inf_a4` (I1 + I2) e `inf` (I3) | **Pronta.** I1 e I2 de pé (28/11); `inf_a4` 10/10 no Kafka da nuvem (25/11); a `cal-INV1-1` já foi publicada | O `INV1.mp4` tem 32 s: o A4 precisa reenviar `START` para a sessão continuar. P7 (pan-tilt) não existe: o A4 fica sem mover a câmera |
-| **A2** Acesso (VER-2) | `main` `72cedda` (a `develop` está 2 commits atrás) | `ods.i6.code_read` (`cam0`, QR cifrado no formato do A2) | `inf_a2` | **Pronta.** I6 de pé, 5/0/0 no Kafka da nuvem (28/11), QR aceito pelas regras do A2 com a chave de teste (`"a"` × 32, padrão do A2) | Confirmar com a VER-2 se a nuvem mudou a `A2_AES_KEY`. A decisão da catraca só aparece no log do A2 da nuvem |
+| **A2** Acesso (VER-2) | `main` `72cedda` (a `develop` está 2 commits atrás) | `ods.i6.code_read` (`cam0`, QR cifrado no formato do A2) | `inf_a2` | **Pronta.** I6 de pé, 5/0/0 no Kafka da nuvem (28/11), QR aceito pelas regras do A2. A chave é a do A2 da nuvem (o web-app emite com `"a"` × 32 fixo; 02/12) | A decisão da catraca só aparece no log do A2 da nuvem |
 | **A1** Indústria (VER-1) | `main` `5e0f07e` (a build fixa `5d17305`, com o mesmo contrato) | `ods.industria.defeito_classificado` 2.0 | `inf_a1` | **Pronta, com dados SINTÉTICOS.** I8 de pé, 3/0/0 no Kafka da nuvem (28/11), 4/4 no validador do A1 | O I8 não tem modelo treinado: o A1 recebe sempre os mesmos 4 eventos. Sem P7 |
 | **A5** EPI (VER-3) | `main` `fe2b9a1` | Nada direto da Jetson além do `ods.i3.calibration`: lê `ods.s3.alert` e `ods.s2.*`, que dependem de I1 VER3 → I9 → S2 | `inf` (I9) e `inf_a4` (I1) | **Parte da placa pronta, com o P3 pedindo o I1.** I1 VER3 → I9 validado na placa (T-I1 e T-I9, 28/11: 150 detecções, 300 conformidades). O A5 não manda `START`: no teste dele, o P3 roda `./inf.sh i1 VER3 <quadros>`. **Falta a calibração** das câmeras do A5 (sem ela, as zonas ficam em pixels). O resto (S2, S3) é da nuvem | VER-3: enviar as correspondências das câmeras (`source_id` delas) para o P3 rodar o I3. Combinar o horário do teste para o P3 disparar o I1 |
-| **A3** Monitoramento (VER-6) | `dev` (4 commits fora da main; a main tem 1 fora da `dev`) | `ods.s1.zone_occupancy`, `ods.s2.*`, `ods.s3.*`, que dependem de I1 VER6 → I2 → S1 | `inf_a4` (I1 + I2) | **Parte da placa pronta, com o P3 pedindo o I1.** I1 + I2 de pé; o A3 não manda `START`: no teste dele, o P3 roda `./inf.sh i1 VER6 <quadros>` (mesmo modelo `app-epi`, classe pessoa, e mesmo `epi.mp4`). Não rodado com VER6 na placa. O S1, o S2 e o S3 são da nuvem | Rodar `./inf.sh i1 VER6` uma vez na placa. Combinar o horário do teste |
+| **A3** Monitoramento (VER-6) | **`main` `056e710`** (30/11; passou a `dev`, já tem `safety_app/Dockerfile`; consome também `ods.i2.tracks` e `ods.i9.ppe_compliance`) | `ods.s1.zone_occupancy`, `ods.s2.*`, `ods.s3.*`, que dependem de I1 VER6 → I2 → S1 | `inf_a4` (I1 + I2) | **Parte da placa pronta, com o P3 pedindo o I1.** I1 + I2 de pé; o A3 não manda `START`: no teste dele, o P3 roda `./inf.sh i1 VER6 <quadros>` (mesmo modelo `app-epi`, classe pessoa, e mesmo `epi.mp4`). Não rodado com VER6 na placa. O S1, o S2 e o S3 são da nuvem | Rodar `./inf.sh i1 VER6` uma vez na placa. Combinar o horário do teste |
 | **A6** Libras (APL-2/INV-2) | `main` `5ad584c` | `ods.i4.sign`, `ods.i4.keypoints`, `ods.i4.facial_marker` | nenhuma (I4 fora) | **Não pronta.** I4 fora da build, por decisão do usuário; ao vivo só com webcam | Ver o I4 na tabela geral |
-| **A7** Restaurante (VER-4) | `main` `cdaf316` (27/11: consome `ods.i5.transcript`) | `ods.i5.transcript` | `inf_i5` (01/12, não rodada na placa) | **Pronta na parte da placa, com ressalva:** I5 de pé na GPU, 7/0/0 no Kafka da nuvem (02/12); o texto entra em repetição por causa da engine FP16 (a corrigir pelo P3/SIS-1: camadas de normalização em FP32); P5 real sem serviço (áudio só pelo `./inf_i5.sh falar`) | Ver o I5 na tabela geral |
+| **A7** Restaurante (VER-4) | `main` `cdaf316` (27/11: consome `ods.i5.transcript`; sem mudança em 02/12) | `ods.i5.transcript` | `inf_i5` | **Não atendida agora:** a `inf_i5` passou no teste (7/0/0, 02/12), mas está parada; o texto em português sai com repetição (engine FP16); sem P5 real, só há áudio quando o P3 toca | Precisão mista no Whisper; decidir a memória da placa com o I5 de pé; SIS-2/VER-4 combinarem o P5 (§5) |
 
-**Resumo (28/11):**
+**Resumo de 28/11 (substituído pelo §6, de 02/12):**
 - **Prontas, com a parte da placa validada no Kafka da nuvem:** A8, A4, A2 e A1 (A1 com eventos
   sintéticos).
 - **Prontas na parte da placa, com o P3 disparando o I1 no teste:** A5 e A3. O A5 ainda depende da
@@ -148,3 +175,47 @@ das aplicações em 27/11/2026.
 Como os testes são feitos uma aplicação de cada vez, o I1 atender uma equipe por vez não é bloqueio.
 Só o `./ods.sh trocar` para uma aplicação derruba a `inf_a4`: no arranjo da nuvem, use sempre
 `./ods.sh trocar inf`, que mantém todas as builds de pé.
+
+## 5. Situação da SIS-2 e da VER-4 (02/12/2026)
+
+Conferida nos repositórios em 02/12, contra a ponta de todas as branches.
+
+### SIS-2 (P4, P5, P7)
+
+| Componente | Commit | Situação | Efeito na placa e nas aplicações |
+|---|---|---|---|
+| **P4** vídeo | `main` `2b136d1` (27/11; sem mudança) | Toca câmera IMX519/IMX477 ou MP4 (agora em laço) e entrega quadros por memória compartilhada (`/tmp/p4_<fonte>_shm`, protocolo `P4R1`). Roda **à mão**, em primeiro plano (`scripts/p4_demo.sh`), da pasta `/home/sys2/SIS-2/p4`; para com `Ctrl+C` (SIGINT; o SIGTERM deixa socket velho). **Não está rodando na placa** (02/12) | Nenhuma build do P3 depende dele (todas leem arquivo). Pendências: `timestamp` nulo no modo arquivo, socket e `source_id` fixos no código, envelope fora da 6c, sincronização com o P5 não homologada, câmera real não funcionou (27/11), vídeos VER3/VER6 ausentes da pasta que o I1 lê, `VER5.mp4` com placas estrangeiras |
+| **P5** áudio | `main` `1b0d524` (01/12) | **Novo:** `produtor_shm_ring.py` (microfone USB por ALSA, 44,1 kHz mono, segmento `jetson_audio_ring_shm` com cabeçalho global de 8 bytes + 8 posições de 8 KB) e `consumidor_shm_ring.py`; metadados `frame_id`, `timestamp_sistema_ns`, `horario_iso`, `rate`, `channels`; sem modo de arquivo, sem Kafka, sem contrato B1 | **Incompatível com o I5 `aabe73b`**, que lê uma posição só a partir do byte 0 de `jetson_audio_stream_raw` (e aceita o contrato B1 ou o formato "raw" com `timestamp_ns`/`iso`). A `inf_i5` segue com o P5 simulado do P3. Precisa de um microfone USB na placa |
+| **P7** pan-tilt | `main` `a4698d9` (09/10) | Só o driver (`pantilt_driver.py`), sem Kafka | A1 e A4 ficam sem mover a câmera |
+
+**Recado à SIS-2:** combinar com a VER-4 o formato da memória compartilhada do P5 (ou o I5 aprende o buffer circular, ou o P5
+oferece também a posição única que o I5 lê), seguir o contrato `ods.p5.audio_chunk` do B1 nos metadados e oferecer um modo de
+arquivo (para testes sem microfone, como o P4 faz com MP4).
+
+### VER-4 (I5, A7)
+
+| Componente | Commit | Situação | O que falta (da VER-4) |
+|---|---|---|---|
+| **I5** fala | `main` `aabe73b` (27/11; única branch, sem mudança) | Roda na placa pela `inf_i5`: Whisper-small FP16 pelo P2, publica `ods.i5.transcript` no contrato da 6c (7/0/0, 02/12). A repetição do texto é da engine FP16 (P3/SIS-1), não do código da VER-4 | (a) `Dockerfile.jetson`/`scripts/1_principal` sem `P2_BACKEND=trt` e sem `/usr/lib/python3.10/dist-packages` no `PYTHONPATH` (o P2 não acha o `tensorrt`; a `inf_i5` contorna no compose); (b) o consumidor da memória compartilhada não reconecta se o segmento for recriado; (c) os `.ogg` de exemplo são Opus e não abrem pelo `soundfile` na Jetson; (d) VAD sem Silero na imagem (cai para energia); (e) `librosa` fora dos requirements; (f) `mock_p5_producer.py` (Kafka) com envelope diferente do contrato B1; (g) combinar o formato do P5 com a SIS-2. Sugestão de robustez: limite de tokens proporcional à duração do áudio |
+| **A7** restaurante | `main` `cdaf316` (27/11; sem mudança) | Consome `ods.i5.transcript` (contrato 6c) | Escuta `ods.s5.event.metrics` (6c: `ods.s5.event_metrics`) |
+
+## 6. A's atendidos pelos serviços de pé (Jetson, 02/12/2026)
+
+Pelo `./inf.sh status` de 02/12 (I1, I2, I6, I7, I8 e I9 de pé, 0 reinícios; I5 parado; `a8_min` a conferir) e pelo código
+atual de cada aplicação. "Atendida" quer dizer que tudo o que a aplicação consome da Jetson está sendo publicado no Kafka da
+nuvem; o P3 não roda as aplicações nem os S's da nuvem.
+
+| App | Atendida agora? | Por quem | Observação |
+|---|---|---|---|
+| **A8** Estacionamento | **Sim** | I7 contínuo (`inf_a8`) | Placas do `cam0.mp4` em laço, `cam-entrada` |
+| **A4** Esporte | **Sim** | I1 + I2 (`inf_a4`), por pedido do A4; I3 (`cal-INV1-1` publicada) | O A4 precisa reenviar `START` (vídeo de 32 s); sem P7 |
+| **A2** Acesso | **Sim** | I6 contínuo (`inf_a2`) | QR de teste aceito pelas regras do A2, com a chave dele |
+| **A1** Indústria | **Sim, com dados sintéticos** | I8 contínuo (`inf_a1`) | Sempre os mesmos 4 eventos de exemplo; sem P7 |
+| **A5** EPI | **Só com o P3 disparando o I1** | I1 VER3 → I9 (`inf_a4` + `inf`) | O A5 não manda `START`; falta a calibração das câmeras dele |
+| **A3** Monitoramento | **Só com o P3 disparando o I1** | I1 VER6 → I2 (+ I9 pela classe pessoa) | O A3 não manda `START`; VER6 ainda não rodado na placa |
+| **A7** Restaurante | **Não** | (`inf_i5` parada) | Pronta para subir (7/0/0), mas o texto repete (FP16) e não há P5 real |
+| **A6** Libras | **Não** | (I4 fora) | Ver o I4 na tabela geral |
+
+**Contemplados pelos serviços de pé:** A8, A4, A2 e A1 (A1 sintético), sem depender do P3. A5 e A3 ficam contemplados quando o
+P3 pede o I1 no teste deles. A7 e A6 não estão contemplados.
+
