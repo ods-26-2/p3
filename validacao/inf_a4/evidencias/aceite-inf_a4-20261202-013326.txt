@@ -1,0 +1,23 @@
+Teste de aceitação da build inf_a4 — 2026-12-02 01:34:46 — ods-pc
+Kafka: 34.66.235.91:9093 · I1 INV1, 150 quadros, source_id inf-a4-teste-20261202-013326 · memória disponível: 2784 MB → 2551 MB
+Commits: I1 3b2a9cc · I2 5f4957c · I3 0a7f944
+
+T-I1   PASSOU  I1 detecções (INV1)                      150 mensagens do inf-a4-teste-20261202-013326
+T-I1S  PASSOU  I1 encerrou a sessão                      pelo Kafka: 150 de 150 quadros do inf-a4-teste-20261202-013326 (max_frames_reached); a linha do log não veio na leitura do script (0 linhas)
+T-I1G  PASSOU  I1 na GPU (TensorRT)                       artifact_version app-sports-1.2.0-fp16
+T-I1M  PASSOU  I1 sem reinício nem OUT_OF_MEMORY         RestartCount 0
+T-I2   PASSOU  I2 trilhas do inf-a4-teste-20261202-013326 150 mensagens
+T-I3   PASSOU  I3 calibração anunciada                  artifact.published +1, calibration +1
+T-C1   PASSOU  contrato ods.i1.detections (schema do I1)  150 de 150 válidas
+T-C2   PASSOU  contrato ods.i2.tracks (schema do I2)      150 de 150 válidas
+T-C3   PASSOU  contrato ods.i3.calibration (schema do I3) 1 de 1 válidas
+T-C4   PASSOU  contrato ods.artifact.published (I3)       1 de 1 válidas
+
+Mensagens por tópico, todas as origens (antes → depois):
+  ods.artifact.published             36 →       37
+  ods.i1.command                  20468 →    20471
+  ods.i1.detections               72160 →    72310
+  ods.i2.tracks                   72310 →    72460
+  ods.i3.calibration                 12 →       13
+
+Resumo: PASSOU 10, FALHOU 0, AVISO 0

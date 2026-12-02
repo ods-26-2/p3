@@ -26,11 +26,11 @@ compilação do Whisper. Os serviços com 0 reinícios foram parados e religados
 madrugada (o I9 aparece "Up About an hour"). **Testados de novo na mesma madrugada (02/12, 00:40–00:45),** pela sequência de
 testes no `/opt/ods/p3-main`: `a8_min` 10/0/0, `inf_a1` 3/0/0, `inf_a2` 5/0/0, `inf_a8` 5/0/0, `inf` 8/0/2 e `inf_a4` 9/1. A falha do
 `inf_a4` (T-I1S) foi do teste: o log do I1 tem `Sessão 'INV1' encerrada (max_frames_reached) | quadros publicados: 150` 21 s depois
-do pedido (corrigido no `inf_a4.sh`, §0.1).
+do pedido. Com o teste corrigido (fim da sessão também pelo Kafka), **`inf_a4` 10/0/0** às 01:33. **Todas as builds de pé passaram.**
 
 | Build | Serviço | De pé? | Funciona como deveria? | Atende quem consome? |
 |---|---|---|---|---|
-| `inf_a4` | I1 `3b2a9cc` (orquestrador, GPU) + I2 `5f4957c` | **sim**, 0 reinícios | Sim: aceite 9/1 (02/12; a falha é do teste), 150 detecções e 150 trilhas no contrato, `-fp16`; I1 também atendeu VER3 e VER6 (150 quadros cada) | **A4:** sim (o A4 manda `START`/`HEARTBEAT` para o INV1). **A5/A3:** só quando o P3 pede o I1 (`./inf.sh i1 VER3`/`VER6`) |
+| `inf_a4` | I1 `3b2a9cc` (orquestrador, GPU) + I2 `5f4957c` | **sim**, 0 reinícios | Sim: aceite **10/0/0** (02/12, 01:33), 150 detecções e 150 trilhas no contrato, `-fp16`; I1 também atendeu VER3 e VER6 (150 quadros cada) | **A4:** sim (o A4 manda `START`/`HEARTBEAT` para o INV1). **A5/A3:** só quando o P3 pede o I1 (`./inf.sh i1 VER3`/`VER6`) |
 | `inf_a8` | I7 `9e24056` contínuo (GPU), `cam0.mp4` em laço | **sim**, 0 reinícios | Sim: aceite 5/0/0 (02/12), `-fp16`, captura → publicação 0,2 s, 2652 voltas sem reinício | **A8 da nuvem** e o `a8_min` da placa (o `a8_min` decidiu sobre leitura nova do I7 em 01/12) |
 | `inf_a2` | I6 `89143c9` contínuo (QR do A2, `cam0`) | **sim**, 0 reinícios | Sim: aceite 5/0/0 (02/12), QR aceito pelas regras do A2 (válido até 27/12/2026) | **A2:** sim. A chave de teste (`"a"` × 32) é a do A2 da nuvem, porque o web-app dele emite os QR com ela fixa (conferido em 02/12) |
 | `inf_a1` | I8 `051851f` contínuo (4 eventos de exemplo a cada 60 s) | **sim**, 0 reinícios | Sim, como previsto: aceite 3/0/0 (02/12), 4/4 no validador do A1 | **A1:** sim, com eventos **SINTÉTICOS** (sem modelo treinado no I8) |
@@ -55,7 +55,7 @@ apagados; `sudo fstrim -v /` liberou 3,8 GiB e voltou a ~9 ms (lição no CLAUDE
 | `inf` | I9 `249ac83` contínuo; I3 sob demanda | I9 de pé há 15 h | **8/0/2** (os 2 AVISOS são o I4 e o I5, fora) | `validacao/inf/evidencias/aceite-inf-20261128-120314.txt` |
 | `inf_a1` (01/12) | I8 contínuo | de pé depois da queda de energia | **3/0/0** | `validacao/inf_a1/evidencias/aceite-inf_a1-20261201-181656.txt` |
 | `inf_i5` (02/12) | I5 + P5 simulado | de pé no teste; parada depois | **7/0/0**, `-fp16`, contrato 1/1; texto com repetição | `validacao/inf_i5/evidencias/aceite-inf_i5-20261201-232531.txt` |
-| **sequência de 02/12** (00:40–00:45, `p3-main`) | todas as builds de pé | de pé, 0 reinícios | `a8_min` **10/0/0**, `inf_a1` **3/0/0**, `inf_a2` **5/0/0**, `inf_a8` **5/0/0**, `inf` **8/0/2**, `inf_a4` **9/1** (T-I1S: falso negativo do teste; o I1 encerrou a sessão em 21 s; o teste passou a ler o log com `--timestamps` em vez de `--since`, a rodar de novo) | `validacao/{a8_min,inf_a1,inf_a2,inf_a4,inf_a8,inf}/evidencias/aceite-*-20261202-*.txt` |
+| **sequência de 02/12** (00:40–00:45, `p3-main`) | todas as builds de pé | de pé, 0 reinícios | `a8_min` **10/0/0**, `inf_a1` **3/0/0**, `inf_a2` **5/0/0**, `inf_a8` **5/0/0**, `inf` **8/0/2**, `inf_a4` 9/1 → **10/0/0** às 01:33, com o T-I1S aceitando o fim da sessão pelo Kafka (150 de 150 quadros). **Aberto:** dentro do script a leitura do log do I1 vem vazia (0 linhas), com a linha presente no `docker logs` feito à mão; por isso o T-I1M hoje só confere reinícios (a contagem de `OUT_OF_MEMORY` sai desse log) | `validacao/{a8_min,inf_a1,inf_a2,inf_a4,inf_a8,inf}/evidencias/aceite-*-20261202-*.txt` |
 
 **Fora da placa:** o I4, por decisão do usuário; ele depende de uma fonte de vídeo que não seja webcam
 (ver a tabela geral). O I5 está pronto na `inf_i5` (engines compiladas e aceite 7/0/0 em 02/12), mas parado.
