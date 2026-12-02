@@ -1,0 +1,78 @@
+# Build "inf_i4": I4 (Libras ao vivo) com o pyarrow fixado, lendo um vídeo pelo P4 simulado
+
+Guia de execução e de teste da build `builds/inf_i4` (P3 · SIS-1), montada em 02/12/2026 a pedido do usuário. O vídeo
+de teste é o `INV2.mp4` da pasta da SIS-2 (`/home/sys2/SIS-2/videos`).
+
+**Estado (02/12/2026): ainda não rodada na Jetson.** No notebook, foram validados:
+- `bash -n`, YAML e interpolação das variáveis, e `pyflakes`;
+- o `p4_video_sim.py`, com uma ponte P4R1 falsa no lugar do GStreamer e vídeos MP4 gerados: dois pedidos tocados em
+  ordem, cada um numa sessão nova; o 2º vídeo redimensionado para o tamanho do socket; o socket velho apagado na
+  partida e fechado no fim;
+- o `validar_i4.py`, com mensagens montadas pelo `build_message` do próprio `ods_bus` da INV-2: 3 de 4 válidas (a
+  incompleta recusada) e 2 da sessão do teste.
+
+Ainda não foram feitos: a construção da imagem, a execução na placa, o `docker compose config` real e o `shellcheck`.
+
+## 1. O que a build sobe
+
+| Peça | Como fica | Por quê |
+|---|---|---|
+| Imagem `ods-i4-p3:<I4_REF>` | `dockerfile.python` da INV-2 (`34d436c`) copiado sem mudança, com o `pip install -r requirements.txt` usando **restrições do pip** (`-c`, `I4_RESTRICOES_PIP`, padrão `pyarrow==17.0.0`) | O `requirements-i4.txt` deles tem `pyarrow>=15` sem teto e `numpy<2`: o pip instala um pyarrow que exige numpy 2, e o parquet quebra (3 testes falharam na Jetson em 24/11). O requirements deles não é editado |
+| `p4-sim` (do P3) | Usa a ponte P4R1 da própria INV-2 (`web_shm_publish.py`: `ShmBgrPublisher`, `criar_cabecalho_p4r1`). Abre o socket `/run/ods/p4_file_shm` uma vez e toca o vídeo **quando pedido**, no ritmo dele, numa sessão P4 nova a cada vez | O I4 `34d436c` lê o P4 pela memória compartilhada. Assim não depende do P4 nativo da SIS-2. Sem pedido não toca nada, para não mandar sinais repetidos ao A6 |
+| `i4` | O `pipeline.live.ao_vivo` do perfil `jetson` do compose da INV-2: modelo geral (`model_versao_final.pt`), `--publish`, `--expr-rules padrao` | É o único modo que parte hoje: o modo CALIBRADO importa `abrir_fonte`, que não existe |
+
+## 2. Contornos (sem editar o código do I4)
+
+| Contorno | Motivo | Como desfazer |
+|---|---|---|
+| `dockerfile_inline` com as restrições do pip | O Dockerfile deles só declara o `ARG REQS`; a restrição não entra por build-arg | Usar o `dockerfile.python` deles quando o requirements fixar o pyarrow |
+| `--socket /run/ods/p4_file_shm` | O `ao_vivo.py` confere o socket do `--p4-source` (padrão `imx519`) e abre o do `--source`; só `--source file` falha. Com o `--socket`, os dois são o mesmo | Quando a INV-2 unificar os argumentos |
+| `--save-frames-dir ""` | Sem isso, o I4 grava PNGs de cada trecho em `capturas/`, que crescem no cartão SD | Montar um volume com limpeza, se a equipe quiser as imagens |
+
+## 3. Subir e testar
+
+Na placa, do worktree da `main`:
+
+```bash
+cd /opt/ods/p3-main && git fetch -q && git checkout --detach origin/main && git log -1 --oneline
+df -h / | tail -1                     # a imagem (torch CPU + MediaPipe) ocupa uns 2–3 GB
+cd builds/inf_i4
+./inf_i4.sh                           # constrói (vários minutos na 1ª vez) e sobe o p4-sim e o i4
+sudo fstrim -v /                      # depois da 1ª construção (CLAUDE.md §6)
+./inf_i4.sh repos                     # suíte da INV-2 na imagem: prova a fixação do pyarrow
+./inf_i4.sh testar                    # toca o INV2.mp4 e confere os sinais no Kafka da nuvem
+./inf_i4.sh sinais                    # os sinais que o I4 fechou
+```
+
+### Resultado esperado
+
+| Item | Esperado | O que confere |
+|---|---|---|
+| `repos` | Todos os testes passando, com `pyarrow 17.0.0` e `numpy 1.x` na linha de versões | Na Jetson em 24/11 eram 74/77: os 3 de parquet falhavam com o pyarrow novo |
+| T-I4C | PASSOU | `i4` e `p4-sim` em `running`, sem reinício |
+| T-P4S | PASSOU | O P4 simulado tocou o vídeo até o fim |
+| T-I4V | PASSOU | O I4 fechou sinais (`[FIM sinal …]` no log) |
+| T-I4 | PASSOU | `ods.i4.sign` com o `session_id` da sessão do teste no Kafka da nuvem |
+| T-C1 | PASSOU | Contrato pelo `validate_message` da própria INV-2 (perfil EV-SINAL) |
+| T-C2 | PASSOU ou AVISO | `ods.i4.facial_marker`; AVISO se não houver marcador (o NEUTRO não é publicado) |
+
+**O texto dos sinais não é conferido.** A própria INV-2 diz que o modelo geral acerta "quase zero ao vivo". O relatório
+lista os sinais e a confiança para avaliar com a equipe.
+
+## 4. Pendências da INV-2 (34d436c, 02/12)
+
+- `abrir_fonte` não existe: o modo CALIBRADO não parte (`ao_vivo_calibrado.py`, `calibrar_libre_se.py`).
+- A calibração é de uma pessoa só (`lucas`).
+- `pyarrow` e `mediapipe` sem versão fixa (esta build contorna o pyarrow).
+- `--p4-source` × `--source` no `ao_vivo.py`.
+- Repo `s6` vazio (o S6 continua dentro do I4; esta build não o sobe).
+- Dizer qual modo vai na demonstração e com que fonte; o `INV2.mp4` da SIS-2 é o vídeo de teste.
+
+## 5. Remover
+
+```bash
+./limpar.sh                 # containers (volumes mantidos)
+./limpar.sh --imagens       # e a imagem ods-i4-p3:<I4_REF>; depois: sudo fstrim -v /
+```
+
+Não toca nos vídeos da SIS-2 nem no Kafka da turma.

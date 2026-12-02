@@ -249,6 +249,13 @@ O dono já mudou os listeners três vezes sem aviso. Se uma build parar de conec
   - Simulação com o código real do I5 (`p5_sim.py` → `ShmAudioConsumer` + `RealtimeSpeechPipeline`, P2 falso): 2 áudios seguidos, 2 transcrições, sem reconectar; `validar_i5` 2/2.
   - **Falta:** `docker compose config`, `shellcheck`, docker simulado, compilação das engines e execução na placa. O disco tinha 4,8 GB em 28/11, menos que os 8 GB que a compilação pede.
 
+### Build "inf_i4": I4 (Libras ao vivo) com o pyarrow fixado, vídeo pelo P4 simulado (02/12/2026; ainda não rodada na placa)
+
+- **Projeto e serviços:** `builds/inf_i4/` (projeto `ods-inf_i4`, Kafka da nuvem; em `NUVEM` no `ods.sh`, **fora** da `inf`). `i4` = `pipeline.live.ao_vivo` da INV-2 `34d436c` (modelo geral `model_versao_final.pt`, `--publish`, `--expr-rules padrao`, `--socket /run/ods/p4_file_shm`, `--save-frames-dir ""`); `p4-sim` = P4 simulado do P3 (`p4_video_sim.py`, com o `ShmBgrPublisher`/`criar_cabecalho_p4r1` do `web_shm_publish.py` da INV-2), `ipc: shareable`, toca o `INV2.mp4` da pasta da SIS-2 (só leitura) **quando pedido** (`./inf_i4.sh tocar`; `I4_LACO=sim` para laço), uma sessão P4 nova por vez.
+- **Imagem `ods-i4-p3:<ref>`:** `dockerfile.python` da INV-2 copiado (`dockerfile_inline`), com `pip install -r requirements.txt -c <restrições>` (`I4_RESTRICOES_PIP`, padrão `pyarrow==17.0.0`): fixa o pyarrow sem editar o requirements (o Dockerfile deles só declara o `ARG REQS`).
+- **Testes:** `./inf_i4.sh repos` (pytest da INV-2 na imagem + versões de numpy/pyarrow/mediapipe; esperado todos passando, eram 74/77) e `./inf_i4.sh testar` (T-I4C, T-P4S, T-I4V, T-I4 pela sessão do teste, T-C1/T-C2 com o `validate_message` do `ods_bus` da INV-2). O texto dos sinais não é conferido. Guia: `validacao/inf_i4/GUIA-BUILD-INF-I4.md`.
+- **Validado só no notebook:** `bash -n`, YAML e interpolação, `pyflakes`; `p4_video_sim.py` com ponte P4R1 falsa e vídeos gerados (fila, sessões, redimensionamento, socket velho); `validar_i4.py` com mensagens do `build_message` da INV-2.
+
 ### Build "a8_min": só a aplicação A8 na Jetson (01/12/2026; Jetson 01/12: PASSOU 9/1 na nuvem)
 
 - **Para a demonstração de sexta** (pedido da VER-5 e decisão do usuário, 01/12): `builds/a8_min/` (projeto `ods-a8_min`) sobe só MySQL, backend e frontend do A8 `main` `c2fe14c`, sem I7 próprio. A entrada é o I7 da `inf_a8`, e `./ods.sh trocar a8_min` sobe a `inf_a8` antes (`base_de`) e mantém as outras builds da nuvem e a `inf`. A `builds/a8` antiga (cadeia inteira) fica como está.

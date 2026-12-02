@@ -1,0 +1,148 @@
+# ODS — build "inf_i4": I4 (Libras ao vivo) lendo um vídeo pelo P4 simulado, para o A6 da nuvem (P3 / SIS-1).
+#
+#   cd builds/inf_i4 && ./inf_i4.sh          (confere a placa, baixa o código, constrói o que falta, sobe)
+#
+# Variáveis em inf_i4.env (commit fixado, Kafka, vídeo). Sem segredos.
+#
+# Desenho (02/12/2026):
+#   - O A6 (APL-2) roda na NUVEM e consome ods.i4.sign e ods.i4.facial_marker; esta build publica no
+#     Kafka da NUVEM. O container "kafka" da turma na placa continua rodando (o inf_i4.sh confere).
+#   - Contínuos (sobem com "up"):
+#       p4-sim  P4 simulado pelo P3 (p4_video_sim.py): usa o ShmBgrPublisher e o criar_cabecalho_p4r1 do
+#               próprio I4 (web_shm_publish.py, a mesma ponte que a INV-2 usa no perfil "dev"), mantém o
+#               socket /run/ods/p4_file_shm aberto e toca I4_VIDEO (pasta da SIS-2, só leitura) quando
+#               pedido (./inf_i4.sh tocar), em BGR8 no ritmo do vídeo, uma sessão P4 nova a cada vez.
+#       i4      pipeline.live.ao_vivo da INV-2 (o mesmo comando do perfil "jetson" do compose deles),
+#               lendo o P4 simulado pela memória compartilhada, publicando ods.i4.sign/facial_marker.
+#   - Fora: o S6 (síntese, o compose da INV-2 sobe junto): é serviço do A6, não inferência da placa.
+#
+# Contornos (sem editar o código do I4; desfazer quando a INV-2 corrigir):
+#   - IMAGEM: o dockerfile.python da INV-2 copiado sem mudança, com uma diferença: a instalação usa um
+#     arquivo de restrições do pip (I4_RESTRICOES_PIP, padrão pyarrow==17.0.0). O requirements-i4.txt tem
+#     "pyarrow>=15" sem teto e "numpy<2": o pip instala o pyarrow mais novo, que exige numpy 2, e tudo o
+#     que lê ou grava parquet quebra (3 testes falharam na Jetson em 24/11). O Dockerfile deles só declara
+#     o ARG REQS, então não dá para passar a restrição por build-arg nele: daí o dockerfile_inline.
+#     Desfazer: dockerfile: dockerfile.python quando o requirements fixar o pyarrow.
+#   - i4 com --socket: o ao_vivo.py confere o socket do --p4-source (padrão imx519) e abre o do --source;
+#     com o --socket os dois apontam para o mesmo arquivo. Desfazer: quando a INV-2 unificar os argumentos.
+#   - i4 com --save-frames-dir "": sem isso ele grava PNGs de cada trecho em capturas/ (cresce no cartão SD).
+#
+# Tópicos (no Kafka da build):
+#   i4 (vídeo do p4-sim) -> ods.i4.sign, ods.i4.facial_marker (ods.i4.keypoints não é publicado ao vivo)
+name: ods-inf_i4
+
+x-log: &log
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-imagem-i4: &imagem-i4
+  image: ods-i4-p3:${I4_REF:?fixe o commit do i4}
+
+services:
+
+  kafka-topicos:
+    # Cria, se ainda não existirem, os tópicos do I4 no Kafka da build. Roda e termina.
+    image: confluentinc/cp-kafka:latest
+    restart: "no"
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        for t in ods.i4.sign ods.i4.facial_marker ods.i4.keypoints; do
+          kafka-topics --bootstrap-server ${KAFKA_BROKER:?defina KAFKA_BROKER} --create --if-not-exists \
+            --topic $$t --partitions 1 --replication-factor 1 || exit 1
+        done
+
+  # ================================================================ P4 simulado (P3)
+  p4-sim:
+    <<: [*imagem-i4, *log]
+    restart: unless-stopped
+    # O i4 entra no mesmo namespace de IPC: o shmsink do GStreamer usa o /dev/shm deste container
+    ipc: shareable
+    entrypoint: ["python", "-u", "/p3/p4_video_sim.py"]
+    environment:
+      PYTHONPATH: /app:/sim
+      PYTHONUNBUFFERED: "1"
+      P4SIM_SOCKET: /run/ods/p4_file_shm
+      P4SIM_VIDEO_PADRAO: /videos/${I4_VIDEO:?defina I4_VIDEO}
+      P4SIM_LACO: ${I4_LACO:-nao}
+      P4SIM_PAUSA_S: ${I4_PAUSA_S:-30}
+      P4SIM_FILA: /fila
+    volumes:
+      - ./p4_video_sim.py:/p3/p4_video_sim.py:ro
+      # A ponte P4R1 da própria INV-2 (não vai para a imagem: o compose deles também monta)
+      - ${SRC_DIR}/i4/web_shm_publish.py:/sim/web_shm_publish.py:ro
+      # Pasta de vídeos da SIS-2: só leitura, e sem criar a pasta se ela faltar
+      - type: bind
+        source: ${I4_VIDEO_DIR:?defina I4_VIDEO_DIR}
+        target: /videos
+        read_only: true
+        bind: { create_host_path: false }
+      - p4sock:/run/ods
+      - p4-fila:/fila
+
+  # ================================================================ I4 · Libras (INV-2)
+  i4:
+    <<: [*imagem-i4, *log]
+    build:
+      context: ${SRC_DIR}/i4
+      # dockerfile.python da INV-2 (34d436c) + restrições do pip (ver "Contornos" no cabeçalho)
+      dockerfile_inline: |
+        FROM python:3.11-slim
+        ARG REQS
+        ARG RESTRICOES
+        RUN apt-get update && apt-get install -y --no-install-recommends \
+            build-essential pkg-config \
+            libgirepository1.0-dev libcairo2-dev \
+            gir1.2-gstreamer-1.0 \
+            gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-bad \
+            libgles2 libegl1 libgl1 libglib2.0-0 \
+         && rm -rf /var/lib/apt/lists/*
+        WORKDIR /app
+        COPY $${REQS} requirements.txt
+        # P3: restrições do pip, uma por palavra (I4_RESTRICOES_PIP)
+        RUN printf '%s\n' $${RESTRICOES} > /tmp/restricoes-p3.txt && echo "restrições do P3:" && cat /tmp/restricoes-p3.txt
+        RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
+         && pip install --no-cache-dir -r requirements.txt -c /tmp/restricoes-p3.txt \
+         && pip install --no-cache-dir "PyGObject<3.51" -c /tmp/restricoes-p3.txt \
+         && python -c "import numpy, pyarrow, mediapipe; print('P3: numpy', numpy.__version__, '· pyarrow', pyarrow.__version__, '· mediapipe', mediapipe.__version__)"
+        COPY pipeline/ pipeline/
+        COPY s6_synthesis/ s6_synthesis/
+        COPY ods_bus/ ods_bus/
+        COPY lexicon/ lexicon/
+        # baixa o modelo do MediaPipe na build, não na primeira execução
+        RUN python -c "from pipeline.feature_extraction.landmark_extractor import ensure_model_downloaded as e; e()"
+      args:
+        REQS: requirements-i4.txt
+        RESTRICOES: ${I4_RESTRICOES_PIP:-pyarrow==17.0.0}
+    restart: unless-stopped
+    ipc: "service:p4-sim"
+    entrypoint: ["sh", "-c"]
+    # O comando do perfil "jetson" da INV-2, com --socket (ver "Contornos") e sem salvar PNGs
+    command:
+      - |
+        n=0; until [ -S /run/ods/p4_file_shm ] || [ -e /run/ods/p4_file_shm ]; do
+          n=$$((n + 1)); [ $$n -gt 120 ] && { echo "[P3] o p4-sim não criou /run/ods/p4_file_shm"; exit 1; }
+          sleep 1
+        done
+        echo "[P3] I4 ao vivo: modelo $$I4_MODELO, expressões $$I4_EXPR_REGRAS, Kafka $$ODS_KAFKA_BOOTSTRAP"
+        exec python -u -m pipeline.live.ao_vivo --model "/models/$$I4_MODELO" --publish \
+          --expr-rules "$$I4_EXPR_REGRAS" --min-confidence "$$I4_MIN_CONFIANCA" \
+          --socket /run/ods/p4_file_shm --save-frames-dir ""
+    environment:
+      ODS_KAFKA_BOOTSTRAP: ${KAFKA_BROKER}
+      PYTHONUNBUFFERED: "1"
+      I4_MODELO: ${I4_MODELO:-model_versao_final.pt}
+      I4_EXPR_REGRAS: ${I4_EXPR_REGRAS:-padrao}
+      I4_MIN_CONFIANCA: ${I4_MIN_CONFIANCA:-0.5}
+    volumes:
+      - ${SRC_DIR}/i4/models:/models:ro
+      - p4sock:/run/ods
+    depends_on:
+      kafka-topicos: { condition: service_completed_successfully }
+      # restart: o i4 é recriado junto se o p4-sim for recriado (o namespace de IPC é o dele)
+      p4-sim: { condition: service_started, restart: true }
+
+volumes:
+  p4sock:
+  p4-fila:
