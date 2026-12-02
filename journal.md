@@ -47,6 +47,8 @@ cada pedido** (o mais novo em cima em cada seção).
 
 | Data | Pedido | Resultado |
 |---|---|---|
+| 02/12 | Conferir de novo os repositórios: alguma build precisa ser atualizada? | **Nenhuma build ativa precisa mudar.** I1, I2, I3, I5, I6, I8, I9, P2 e o A8 do `a8_min` estão nas pontas das branches que usamos. O I7 novo (`main` `7cd86d2`, `development` `1f58890`) é só documentação. A `develop` do I6 só mexe no analisador de imagem, que não rodamos. Aplicações: A2 (API e testes; formato do QR igual), A4 (já atendida), A5/A6 (interface), A7 (igual), A8 `develop` (só um log de teste). **Novidades:** (1) o P5 ganhou produtor/consumidor por memória compartilhada (01/12), mas num formato de buffer circular que o I5 não lê: recado à SIS-2 e à VER-4, e a `inf_i5` segue com o P5 simulado; (2) o fluxo de `ods.i6.image_analysis` não é da placa; (3) a chave AES do A2 da nuvem é a de teste (o web-app emite com ela, fixa); (4) a `main` do A3 (30/11) passou a `dev` e tem Dockerfile |
+| 02/12 | Ainda há atraso para digitar | A placa está normal (carga 0,11, sem swap ativo, cartão a 457 KB/s depois do `fstrim`). O atraso é da **rede**: o acesso é pelo IP externo `200.17.66.56`, e a negociação do SSH variou de 0,36 a 3,9 s (o `ping` é bloqueado pela universidade). Sugerido: chave SSH, `ControlMaster`, colar blocos inteiros e `mosh` se a UDP passar |
 | 02/12 | Placa "absurdamente lenta" depois de subir o I5 | **Causa: o cartão SD.** CPU, memória, temperatura e relógios estavam normais, mas cada gravação síncrona levava ~71 ms (57 KB/s): o dia do I5 gravou e apagou vários GB sem TRIM. `sudo fstrim -v /` liberou 3,8 GiB, e a gravação voltou a ~9 ms (462 KB/s). A `inf_i5` ficou parada (engines no disco). Lição no CLAUDE.md §6: `fstrim` depois de limpezas ou builds pesados. Visto também: `playitd` (túnel playit.gg, usuário `playit`) rodando na placa, de dono desconhecido |
 | 02/12 | Deixar anotada a sugestão da precisão mista | Anotada no journal (§3, pendências do P3), no CLAUDE.md (§5, `inf_i5`), no guia da `inf_i5` e no diário. Não implementada |
 | 02/12 | Testar no notebook se a repetição vem do FP16 | **Vem do FP16.** O mesmo código do I5 (`generate`, mel, tokenizer), com o ONNX em **FP32** na CPU, transcreve o `audio4` certo e para no fim do texto: "Oi gente, estou testando aqui o almoço. E eu quero fazer um pedido… uma batata frita de 30 reais…" (36–56 tokens, 5–8 s). Na placa, em FP16, o texto repetiu até 448 tokens. O `jfk.wav` sai igual nos dois. Recados corrigidos: não é a VER-4; é a engine FP16 (P3 compilou; `p2-build` do SIS-1). Correção do lado do P3: precisão mista (normalizações em FP32) |
@@ -116,8 +118,8 @@ cada pedido** (o mais novo em cima em cada seção).
    - na placa: `git stash` com o I5 `4d79472` religado à mão (não portado: contraria a decisão e o I5
      devolve transcrição falsa), `builds/i5/` staged sem commit, backups `*.bak-*`, `inf.local.env.placa`
      (a lib não lê) e `builds/inf/.docker-compose.yml.swp`;
-   - `ods.i6.image_analysis` com ~625 mil mensagens na nuvem (+383 em ~1,5 min): o I6 contínuo publica
-     por quadro do vídeo em laço; parar o `i6` quando não estiver em teste, ou avaliar com a VER-2.
+   - ~~`ods.i6.image_analysis` com ~625 mil mensagens na nuvem~~: **não é da placa** (02/12): a `inf_a2` só
+     publica `ods.i6.code_read`; é um analisador de imagem rodando fora (a VER-2 limitou na `develop` `ffc2043`).
 2. **Fechar o teste do P4:** trazer `resultados/p4-i1-*.txt` e a faixa de `frame_index`; rodar
    `./inf_a4.sh p4 --desfazer`; copiar a evidência para `validacao/inf_a4/evidencias/`.
 3. **Evidências da `inf_a4`:** copiar `aceite-inf_restrita-20261125-161228.txt` e `-162407.txt` da placa
