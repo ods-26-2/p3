@@ -70,7 +70,8 @@ cd /opt/ods/p3-main && git fetch && git checkout --detach origin/main   # worktr
 df -h /                                   # a compilação pede 8 GB livres (WHISPER_DISCO_MIN_GB)
 cd builds/inf_i5
 ./inf_i5.sh engines                       # recusa se faltar disco ou memória e diz por quê
-./inf_i5.sh engines --parar-gpu           # para I1, I7, I9… (ods-* com GPU) só durante a compilação
+./inf_i5.sh engines --parar-gpu           # para só os ods-* com GPU (I1, I7) só durante a compilação
+./inf_i5.sh engines --parar-ods           # para TODOS os ods-* (I's e a8_min) só durante a compilação
 ```
 
 O que o comando faz:
@@ -90,6 +91,9 @@ Detalhes da execução:
 - **Retomada:** o log fica em `resultados/engines-*.log`. Se a sessão cair, rode o comando de novo: ele
   pula a engine que já está pronta e remove a que não carrega.
 - **Memória:** em 05/11/2026 o decoder deu `CUDA error 2` na placa, ainda com a versão antiga do script.
+  Na placa, em 01/12, havia 2,9 GB disponíveis com tudo de pé, e parar só o I1 e o I7 (`--parar-gpu`) não
+  mudou a medida: use `--parar-ods`. Se ainda faltar, o comando mostra quem ocupa a memória (`free`,
+  `docker stats`, processos).
   Com os outros I's de pé sobram ~2,6 GB, e o padrão pede 4 GB (`WHISPER_RAM_MIN_MB`).
 - **`--parar-gpu`:** para os containers `ods-*` que usam GPU (os desta build ficam de fora), esvazia o
   cache de páginas com `sudo` e religa os containers no fim, mesmo se a compilação falhar. Nesse

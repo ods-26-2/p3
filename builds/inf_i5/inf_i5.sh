@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # inf_i5.sh — build "inf_i5": I5 (fala → texto, Whisper na GPU) contínuo, no Kafka da nuvem (P3 / SIS-1).
 #
-#   ./inf_i5.sh engines [--parar-gpu] [--forcar]
+#   ./inf_i5.sh engines [--parar-gpu|--parar-ods] [--forcar]
 #                            UMA VEZ, antes de subir: compila as engines do Whisper (encoder e decoder,
 #                                  FP16) em ENGINES_DIR, confere que carregam e transcreve um exemplo.
 #                                  Pula o que já está pronto. Exige WHISPER_DISCO_MIN_GB livres e
 #                                  WHISPER_RAM_MIN_MB de memória disponível. --parar-gpu: para os
 #                                  containers ods-* com GPU (I1, I7, I9…) durante a compilação e os
 #                                  religa no fim (as aplicações da nuvem ficam sem eles nesse tempo).
+#                                  --parar-ods: idem com TODOS os containers ods-* (também I9, I6, I8, I2
+#                                  e o a8_min), nunca o kafka da turma nem outros grupos.
 #                                  --forcar: recompila as duas. Log em resultados/engines-*.log
 #   ./inf_i5.sh              o mesmo que ./inf_i5.sh subir
 #   ./inf_i5.sh subir        confere a placa e as engines, baixa o código, constrói o que falta e sobe
@@ -119,21 +121,31 @@ pos_subida() {
 
 # ---------------------------------------------------------------- engines
 
-# Containers ods-* rodando com GPU (runtime nvidia), menos os desta build
-containers_gpu() {
-  local c
+# Containers ods-* rodando, menos os desta build: containers_ods gpu = só os com GPU (runtime nvidia);
+# containers_ods todos = qualquer um. Nunca entram o "kafka" da turma nem projetos de outros grupos
+# (só projetos compose ods-*).
+containers_ods() {   # containers_ods gpu|todos
+  local c proj
   for c in $(docker ps -q --filter label=com.docker.compose.project); do
-    [[ "$(docker inspect -f '{{.HostConfig.Runtime}}' "$c")" == nvidia ]] || continue
-    case "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$c")" in
-      ods-*) [[ "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$c")" == "$PROJETO" ]] || echo "$c" ;;
-    esac
+    proj=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$c")
+    [[ "$proj" == ods-* && "$proj" != "$PROJETO" ]] || continue
+    [[ "$1" == todos || "$(docker inspect -f '{{.HostConfig.Runtime}}' "$c")" == nvidia ]] && echo "$c"
   done
   return 0
 }
 
+# Quem ocupa a memória agora (containers e processos), para o usuário decidir o que parar
+mostrar_memoria() {
+  echo "  memória (free -m):"; free -m | sed 's/^/    /'
+  echo "  containers:"
+  docker stats --no-stream --format '    {{.Name}}: {{.MemUsage}}' 2>/dev/null | sort -t: -k2 -h -r | head -12
+  echo "  processos que mais ocupam (RSS, MB):"
+  ps -eo rss=,comm= --sort=-rss | head -8 | awk '{ printf "    %6d  %s\n", $1/1024, $2 }'
+}
+
 nome_de() { docker inspect -f '{{.Name}}' "$1" | sed 's|^/||'; }
 
-# Containers parados pelo "engines --parar-gpu" (global: o trap de saída os religa)
+# Containers parados pelo "engines --parar-gpu|--parar-ods" (global: o trap de saída os religa)
 PARADAS=()
 religar_gpu() {
   local c
@@ -142,12 +154,13 @@ religar_gpu() {
 }
 
 engines() {
-  local parar_gpu=0 forcar=nao o
+  local parar="" forcar=nao o
   for o in "$@"; do
     case "$o" in
-      --parar-gpu) parar_gpu=1 ;;
+      --parar-gpu) parar=gpu ;;
+      --parar-ods) parar=todos ;;
       --forcar)    forcar=sim ;;
-      *) erro "opção desconhecida para engines: $o (use --parar-gpu ou --forcar)" ;;
+      *) erro "opção desconhecida para engines: $o (use --parar-gpu, --parar-ods ou --forcar)" ;;
     esac
   done
 
@@ -172,26 +185,33 @@ engines() {
     ok "disco para compilar: ${livre} GB livres (mínimo ${WHISPER_DISCO_MIN_GB} GB)"
   fi
 
-  local c ram gpu=()
+  local c ram alvo=()
   ram=$(livre_ram_mb 2>/dev/null)
-  mapfile -t gpu < <(containers_gpu)
+  mapfile -t alvo < <(containers_ods "${parar:-gpu}")
   if (( ram < WHISPER_RAM_MIN_MB )) && ! { engines_presentes && [[ "$forcar" == nao ]]; }; then
-    if (( parar_gpu )); then
-      etapa "Parando os containers com GPU durante a compilação (religados no fim)"
+    if [[ -n "$parar" ]]; then
+      etapa "Parando $([[ $parar == gpu ]] && echo 'os containers ods-* com GPU' || echo 'todos os containers ods-*') durante a compilação (religados no fim)"
       # Religa mesmo se a compilação falhar ou for interrompida (e apaga o temporário da lib, cujo
       # trap este substitui)
       trap 'religar_gpu; [[ -f "$APP.secrets.env" ]] || rm -f "$ODS_SEGREDOS_ARQ"' EXIT
-      for c in "${gpu[@]}"; do
+      for c in "${alvo[@]}"; do
         echo "  parando $(nome_de "$c")"; docker stop "$c" >/dev/null && PARADAS+=("$c")
       done
+      echo "  memória antes: ${ram} MB; esperando 10 s para a memória (inclusive a da GPU) ser devolvida"
+      sleep 10
       echo "  esvaziando o cache de páginas (pede sudo; se recusar, segue sem)"
       sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null || aviso "drop_caches não aplicado"
       ram=$(livre_ram_mb 2>/dev/null)
+      echo "  memória depois: ${ram} MB"
     fi
-    (( ram >= WHISPER_RAM_MIN_MB )) || erro "só ${ram} MB de memória disponível; a compilação pede ${WHISPER_RAM_MIN_MB} MB
-  (em 05/11/2026 o decoder falhou por memória na placa). Containers com GPU de pé:
-$(for c in "${gpu[@]}"; do echo "    $(nome_de "$c")"; done)
-  Para pará-los só durante a compilação: ./inf_i5.sh engines --parar-gpu"
+    if (( ram < WHISPER_RAM_MIN_MB )); then
+      mostrar_memoria
+      erro "só ${ram} MB de memória disponível; a compilação pede ${WHISPER_RAM_MIN_MB} MB
+  (em 05/11/2026 o decoder falhou por memória na placa). Opções:
+    ./inf_i5.sh engines --parar-gpu   para só os ods-* com GPU (I1, I7) durante a compilação
+    ./inf_i5.sh engines --parar-ods   para todos os ods-* (I's, a8_min) durante a compilação
+  Os parados são religados no fim. O kafka da turma e outros grupos nunca são parados."
+    fi
   fi
   ok "memória disponível: ${ram} MB"
 

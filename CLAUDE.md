@@ -228,7 +228,7 @@ O dono já mudou os listeners três vezes sem aviso. Se uma build parar de conec
   - `i5`: `main` `aabe73b`, `Dockerfile.jetson` da equipe sem mudança, imagem `ods-i5-gpu:<ref>`.
   - `p5-sim`: P5 simulado pelo P3 (`p5_sim.py`, na mesma imagem, `ipc: shareable`; o `i5` usa `ipc: service:p5-sim`).
   - Faz parte da `inf`: `base_de inf` e `NUVEM` no `ods.sh`. É **base opcional** (`BASES_OPCIONAIS`): sem engines, a troca avisa e segue. O `./inf.sh testar` toca o áudio (T-I5; AVISO sem a build) e o `./inf.sh i5` chama o `falar`.
-- **Engines:** `./inf_i5.sh engines [--parar-gpu] [--forcar]`, uma vez.
+- **Engines:** `./inf_i5.sh engines [--parar-gpu|--parar-ods] [--forcar]`, uma vez (`--parar-ods` para todos os `ods-*`, inclusive o `a8_min`, durante a compilação; na placa, em 01/12, com tudo de pé havia 2,9 GB e o `--parar-gpu` não bastou).
   - Roda o `src/whisper_setup.py` do I5 (cópia idêntica do `examples/whisper_setup.py` do P2 `fddf028`) na própria imagem.
   - Grava `ENGINES_DIR/whisper-small-{encoder,decoder}-1.0.0`. O nome da pasta é `<artifact_id>-<artifact_version>`, e o `p2.load` procura esse nome em `P2_ENGINE_DIR` (conferido no P2 em 01/12).
   - Confere a carga em `-fp16`, transcreve o `jfk.wav` e apaga os ONNX.
