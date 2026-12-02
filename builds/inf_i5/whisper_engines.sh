@@ -67,6 +67,33 @@ else
   fi
 fi
 
+# Download antes do whisper_setup, com novas tentativas para qualquer erro (o "--retry 5" do curl dele não
+# repete queda no meio da transferência: 01/12/2026, decoder caiu em 436/586 MB). Mesmos URLs e nomes,
+# lidos do próprio whisper_setup; o "-C -" retoma o arquivo parcial. O whisper_setup confere o sha256 e
+# pula o que já estiver certo (se algo vier errado, ele mesmo baixa de novo e acusa o hash).
+python3 - <<'PY' > /tmp/arquivos.txt
+import sys
+sys.path.insert(0, "src")
+import whisper_setup as w
+for f in w.FILES:
+    print(f.url, f.name, f.sha256)
+PY
+confere() { [ -f "$1" ] && [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$2" ]; }
+while read -r url nome sha; do
+  arq="/modelos/$nome"
+  if confere "$arq" "$sha"; then echo "[P3] já baixado (sha256 confere): $nome"; continue; fi
+  for tentativa in 1 2 3 4 5; do
+    # -C - retoma o parcial; um arquivo completo daria 416 no servidor, por isso o sha256 é conferido antes
+    curl -fL --http1.1 --retry 10 --retry-all-errors --retry-delay 5 -C - -o "$arq" "$url" || true
+    if confere "$arq" "$sha"; then echo "[P3] baixado: $nome"; break; fi
+    # Arquivo do tamanho certo e hash errado (ou maior que o esperado): recomeça do zero
+    [ "$tentativa" = 3 ] && { echo "[P3] $nome ainda não confere: apagando o parcial e baixando do zero"; rm -f "$arq"; }
+    [ "$tentativa" = 5 ] && { echo "[P3] não consegui baixar $nome em 5 rodadas (rede)"; exit 1; }
+    echo "[P3] download de $nome incompleto; rodada $((tentativa + 1)) em 10 s (retoma do ponto)"
+    sleep 10
+  done
+done < /tmp/arquivos.txt
+
 echo "[P3] compilando (whisper_setup do I5; o decoder leva vários minutos e usa muita memória)"
 inicio=$(date +%s)
 # shellcheck disable=SC2086
