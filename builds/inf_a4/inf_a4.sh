@@ -302,6 +302,22 @@ esperar_sessao() {   # esperar_sessao <container> <equipe> <desde> <segundos>
   return 1
 }
 
+# Fim da sessão do teste: a linha do log ("Sessão '<equipe>' encerrada") OU as detecções pedidas já no Kafka.
+# Na placa (02/12/2026) a leitura do log de dentro do script voltou vazia duas vezes, com a linha presente no
+# docker logs feito à mão (causa não achada); o I1 encerra a sessão ao publicar o quadro max_frames
+# (max_frames_reached), então ver as detecções no tópico também prova o fim. Devolve 0 = pelo log,
+# 2 = pelo Kafka, 1 = nenhum dos dois em <segundos>.
+esperar_fim_i1() {   # esperar_fim_i1 <container> <equipe> <desde> <segundos> <quadros>
+  local limite=$((SECONDS + $4))
+  while (( SECONDS < limite )); do
+    logs_desde "$1" "$3" | grep -q "Sessão '$2' encerrada" && return 0
+    offsets_brutos > "$DEPOIS"
+    (( $(delta ods.i1.detections) >= $5 )) && return 2
+    sleep 5
+  done
+  return 1
+}
+
 testar() {
   etapa "Conferindo"
   aceite_conferir i1 i2
@@ -328,8 +344,8 @@ testar() {
   echo "-- I3 (calibração da quadra)"; rodar i3 i3 || cod_i3=$?
 
   etapa "Esperando o I1 terminar a sessão ($INF_I1_EQUIPE, $INF_I1_QUADROS quadros) e o I2 rastrear"
-  local sessao=1
-  esperar_sessao "$c1" "$INF_I1_EQUIPE" "$t0" 300 || sessao=0
+  # Para de esperar pelo log ou pelo Kafka; quem decide o T-I1S é a avaliação (linha do log ou nº de quadros)
+  esperar_fim_i1 "$c1" "$INF_I1_EQUIPE" "$t0" 300 "$INF_I1_QUADROS" || true
   sleep 15
   offsets_brutos > "$DEPOIS"
   local ram_depois restarts_depois oom
@@ -358,8 +374,11 @@ testar() {
   versoes=$(sed -n 's/^VERSOES //p' <<<"$c_i1")
   if (( ${n_i1:-0} > 0 )); then registrar T-I1 PASSOU "I1 detecções ($INF_I1_EQUIPE)" "$n_i1 mensagens do $sid"
   else registrar T-I1 FALHOU "I1 detecções ($INF_I1_EQUIPE)" "nenhuma do $sid; veja $pasta/i1.log"; fi
-  if (( sessao )); then registrar T-I1S PASSOU "I1 encerrou a sessão" "$(grep "Sessão '$INF_I1_EQUIPE' encerrada" "$pasta/i1.log" | tail -1 | sed 's/.*encerrada/encerrada/')"
-  else registrar T-I1S FALHOU "I1 encerrou a sessão" "sem 'Sessão $INF_I1_EQUIPE encerrada' em 5 min ($pasta/i1.log)"; fi
+  local linha_fim; linha_fim=$(grep "Sessão '$INF_I1_EQUIPE' encerrada" "$pasta/i1.log" | tail -1 | sed 's/.*encerrada/encerrada/' || true)
+  if [[ -n "$linha_fim" ]]; then registrar T-I1S PASSOU "I1 encerrou a sessão" "$linha_fim"
+  elif (( ${n_i1:-0} >= INF_I1_QUADROS )); then
+    registrar T-I1S PASSOU "I1 encerrou a sessão" "pelo Kafka: $n_i1 de $INF_I1_QUADROS quadros do $sid (max_frames_reached); a linha do log não veio na leitura do script ($(wc -l < "$pasta/i1.log") linhas)"
+  else registrar T-I1S FALHOU "I1 encerrou a sessão" "sem 'Sessão $INF_I1_EQUIPE encerrada' no log e só ${n_i1:-0} de $INF_I1_QUADROS quadros do $sid em 5 min ($pasta/i1.log)"; fi
   if [[ -n "$versoes" && "$versoes" != *,* && "$versoes" == *-fp16 ]]; then registrar T-I1G PASSOU "I1 na GPU (TensorRT)" "artifact_version $versoes"
   else registrar T-I1G FALHOU "I1 na GPU (TensorRT)" "artifact_version '${versoes:-?}' (esperado …-fp16)"; fi
   if (( restarts_depois == restarts_antes && oom == 0 )); then registrar T-I1M PASSOU "I1 sem reinício nem OUT_OF_MEMORY" "RestartCount $restarts_antes"
