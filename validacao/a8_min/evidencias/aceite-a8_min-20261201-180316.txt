@@ -1,0 +1,15 @@
+Teste de aceitação — a8_min (2026-12-01 18:03:16)
+A8 c2fe14c1cfd74f1b285fe69662475720c72bf64b · broker 34.66.235.91:9093 · grupo A8-acesso-jetson
+
+PASSOU T-A1   a8-mysql rodando, 0 reinícios
+PASSOU T-A1   a8-backend rodando, 0 reinícios
+PASSOU T-A1   a8-frontend rodando, 0 reinícios
+PASSOU T-A2   API http://172.18.4.56:3000/api/health → 200
+FALHOU T-A3   interface http://172.18.4.56:8081 → HTTP 000
+PASSOU T-A4   consumidor ativo: tópico ods.i7.plate_read em 34.66.235.91:9093 (group.id A8-acesso-jetson, só mensagens novas)
+PASSOU T-A5   grupo A8-acesso-jetson com 2 membro(s) no broker
+PASSOU T-A6   I7 da inf_a8 rodando
+PASSOU T-A7   decisão: OXG8134 (car, confiança 0.9995) câmera cam-entrada -> negado (nao_cadastrado)
+PASSOU T-A8   nenhuma mensagem descartada pelo validador do A8
+
+Resumo: PASSOU 9, FALHOU 1, AVISO 0

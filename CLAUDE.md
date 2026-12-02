@@ -88,7 +88,7 @@ builds/<app>/                      ex.: builds/a8/
 | Kafka da turma | Container **`kafka`** (`confluentinc/cp-kafka:latest`), de **outro grupo**, com `restart: no` e **sem autenticação** |
 | Listeners do Kafka | `INTERNAL localhost:9092` (só fora de containers) · **`PRIVATE 172.18.4.56:9093` (o que as builds usam)** · `EXTERNAL 200.17.66.56:9094` |
 | Clone do p3 | `/opt/ods/p3` (dono `ods:docker`) |
-| **Clone de trabalho do P3 (desde 01/12/2026)** | **`/opt/ods/p3-main`**: worktree da `main` (o `/opt/ods/p3` ficou na branch `provas`, de outra pessoa; não mexer). `git pull` e builds novas daqui. Os `.local.env`, `.secrets.env` e `resultados/` das builds antigas estão só em `/opt/ods/p3`: daqui, subir só a build da vez (`./<app>.sh`), sem `./ods.sh trocar`, que recriaria as outras a partir desta pasta |
+| **Clone de trabalho do P3 (desde 01/12/2026)** | **`/opt/ods/p3-main`**: worktree da `main` (o `/opt/ods/p3` ficou na branch `provas`, de outra pessoa; não mexer). Ele fica em detached HEAD (para não prender a `main` e não bloquear o outro clone): atualizar com `git fetch && git checkout --detach origin/main`, não com `git pull`. Builds novas daqui. Os `.local.env`, `.secrets.env` e `resultados/` das builds antigas estão só em `/opt/ods/p3`: daqui, subir só a build da vez (`./<app>.sh`), sem `./ods.sh trocar`, que recriaria as outras a partir desta pasta |
 | Código das equipes | `/opt/ods/src/<repo>` (criado pelo `preparar-codigo.sh`) |
 | Dados | `/var/lib/ods/` (artefatos, vídeos, imagens do I7, mídia) |
 
@@ -246,13 +246,14 @@ O dono já mudou os listeners três vezes sem aviso. Se uma build parar de conec
   - Simulação com o código real do I5 (`p5_sim.py` → `ShmAudioConsumer` + `RealtimeSpeechPipeline`, P2 falso): 2 áudios seguidos, 2 transcrições, sem reconectar; `validar_i5` 2/2.
   - **Falta:** `docker compose config`, `shellcheck`, docker simulado, compilação das engines e execução na placa. O disco tinha 4,8 GB em 28/11, menos que os 8 GB que a compilação pede.
 
-### Build "a8_min": só a aplicação A8 na Jetson (01/12/2026; ainda não rodada na placa)
+### Build "a8_min": só a aplicação A8 na Jetson (01/12/2026; Jetson 01/12: PASSOU 9/1 na nuvem)
 
 - **Para a demonstração de sexta** (pedido da VER-5 e decisão do usuário, 01/12): `builds/a8_min/` (projeto `ods-a8_min`) sobe só MySQL, backend e frontend do A8 `main` `c2fe14c`, sem I7 próprio. A entrada é o I7 da `inf_a8`, e `./ods.sh trocar a8_min` sobe a `inf_a8` antes (`base_de`) e mantém as outras builds da nuvem e a `inf`. A `builds/a8` antiga (cadeia inteira) fica como está.
 - **Kafka da nuvem com grupo próprio** `A8-acesso-jetson` (`A8_KAFKA_GROUP_ID`): o A8 da nuvem usa `A8-acesso`, e com o mesmo grupo os dois dividiriam as leituras.
 - Diferenças do compose do repositório: segredos no `a8_min.secrets.env` (gerados na 1ª subida, como no `a8`), variáveis do backend no compose (sem `backend/.env`), `database.sql` em `docker-entrypoint-initdb.d` (o da `main` já traz a `Veiculo_Empresa`), sem `container_name`. O clone `SRC_DIR/a8` é o mesmo da `builds/a8` (`66af0ba`).
 - `./a8_min.sh testar`: T-A1–T-A8 (containers, `/api/health`, Expo, consumidor e grupo no broker, I7 da `inf_a8`, uma decisão nova no log, nada descartado). O banco começa vazio: sem cadastro, as decisões são `negado`. Guia: `validacao/a8_min/GUIA-BUILD-A8-MIN.md`.
-- Validado só aqui: `bash -n`. **Falta** `docker compose config` e `shellcheck` (o notebook não tem compose nem acesso ao Docker) e a execução na placa.
+- **Jetson 01/12/2026, Kafka da nuvem:** `./a8_min.sh testar` PASSOU 9, FALHOU 1 (`validacao/a8_min/evidencias/aceite-a8_min-20261201-180316.txt`): decisão `OXG8134 -> negado (nao_cadastrado)` sobre leitura nova do I7. O T-A3 falhou só por tempo: o Expo monta a página no 1º acesso (~30 s na placa) e o teste esperava 10 s; depois respondeu 200. Corrigido com `esperar_http` (`ESPERA_WEB_S`, 120 s), ainda não rodado.
+- **Clone da placa:** `/opt/ods/p3` foi deixado na branch `provas` por outra pessoa (commit local `11fb3b2`); o `a8_min` roda de um worktree da `main` em `/opt/ods/p3-main` (com cópia do `a8_min.secrets.env`), subido só com `./a8_min.sh` para não derrubar as outras builds.
 
 **Tags no p3:** `a8-minimo-v1` (A8 + I7). A cadeia foi validada em 12/11/2026; a tag `a8-cadeia-v1` foi proposta e precisa ser conferida com o usuário.
 

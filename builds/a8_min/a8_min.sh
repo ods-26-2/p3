@@ -18,7 +18,8 @@
 # O container "kafka" da placa tem de continuar rodando: a build confere e avisa, e nunca o para.
 # Para remover a build da placa: ./limpar.sh (veja ./limpar.sh --help)
 # Guia: validacao/a8_min/GUIA-BUILD-A8-MIN.md
-# Variáveis opcionais: MIN_LIVRE_GB (padrão 4), ESPERA_S (padrão 300)
+# Variáveis opcionais: MIN_LIVRE_GB (padrão 4), ESPERA_S (padrão 300),
+#   ESPERA_WEB_S (padrão 120: espera pela API e pelo Expo no subir e no T-A3)
 APP=a8_min
 SEGREDOS=(A8_DB_PASSWORD A8_JWT_SECRET)
 ETAPAS=("a8-backend" "a8-frontend")
@@ -91,10 +92,24 @@ checar_entradas() {
   return 0
 }
 
+# O backend leva alguns segundos para ligar ao banco e ao Kafka, e o Expo só monta a página web no
+# primeiro pedido (~30 s na Jetson, 01/12/2026): pergunta de novo até ESPERA_WEB_S antes de desistir.
+esperar_http() {   # esperar_http <url>  → imprime o último código HTTP (2xx/3xx = respondeu)
+  local fim=$((SECONDS + ${ESPERA_WEB_S:-120})) codigo
+  while :; do
+    codigo=$(curl -s -o /dev/null -m 60 -w '%{http_code}' "$1" || true)
+    [[ "$codigo" =~ ^(2|3) ]] && break
+    (( SECONDS < fim )) || break
+    sleep 5
+  done
+  echo "$codigo"
+}
+
 pos_subida() {
   etapa "A8"
-  checar_http "$API/api/health" "API do A8"
-  checar_http "$WEB" "interface do A8 (Expo)"
+  echo "  esperando a API e a interface (o Expo monta a página no primeiro acesso: ~30 s)"
+  esperar_http "$API/api/health" >/dev/null; checar_http "$API/api/health" "API do A8"
+  esperar_http "$WEB" >/dev/null; checar_http "$WEB" "interface do A8 (Expo)"
   echo "  API: $API · interface: $WEB"
   echo "  consome ods.i7.plate_read em $KAFKA_BROKER (grupo $A8_KAFKA_GROUP_ID)"
   echo "  o banco começa vazio: cadastre empresa, usuário e veículos pela interface para ver 'liberado'"
@@ -146,7 +161,7 @@ testar() {
   if [[ "$codigo" == 200 ]]; then r PASSOU T-A2 "API $API/api/health → 200"; else r FALHOU T-A2 "API $API/api/health → HTTP $codigo"; fi
 
   # T-A3: interface (servidor do Expo)
-  codigo=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$WEB" || true)
+  codigo=$(esperar_http "$WEB")
   if [[ "$codigo" =~ ^(2|3) ]]; then r PASSOU T-A3 "interface $WEB → $codigo"; else r FALHOU T-A3 "interface $WEB → HTTP $codigo"; fi
 
   # T-A4: consumidor ativo no broker certo, com o grupo próprio

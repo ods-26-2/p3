@@ -66,7 +66,7 @@ Na placa, use o worktree da `main`, **`/opt/ods/p3-main`** (desde 01/12/2026). O
 recriaria essas builds a partir do `p3-main`, sem esses arquivos.
 
 ```bash
-cd /opt/ods/p3-main && git pull
+cd /opt/ods/p3-main && git fetch && git checkout --detach origin/main   # worktree em detached HEAD
 df -h /                                   # a compilação pede 8 GB livres (WHISPER_DISCO_MIN_GB)
 cd builds/inf_i5
 ./inf_i5.sh engines                       # recusa se faltar disco ou memória e diz por quê

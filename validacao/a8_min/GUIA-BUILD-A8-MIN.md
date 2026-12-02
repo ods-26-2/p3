@@ -32,7 +32,10 @@ cd a8_min && ./a8_min.sh
   Confira `df -h /` antes; o script para abaixo de 4 GB livres e roda `docker builder prune -af` depois.
 - O banco começa **vazio**: cadastre empresa, usuário e veículos pela interface (`http://172.18.4.56:8081`).
   Sem cadastro, as leituras do `cam-entrada` dão `negado (nao_cadastrado)`. As placas do `cam0.mp4` aparecem em
-  `../inf_a8/inf_a8.sh placas`.
+  `../inf_a8/inf_a8.sh placas`. Para a demonstração, a VER-5 sugere cadastrar uma empresa e a placa **`OVK7900`**
+  (do `cam0.mp4`). Ela passa a sair `liberado`, e a cancela simulada aparece no log (`./a8_min.sh decisoes`).
+- De fora do Dcomp, o navegador alcança a placa por `200.17.66.56`: ponha `JETSON_IP=200.17.66.56` no
+  `a8_min.local.env` e rode `./a8_min.sh parar && ./a8_min.sh`. O `EXPO_PUBLIC_API_URL` só aceita um endereço por vez.
 
 ## 3. Testar
 
