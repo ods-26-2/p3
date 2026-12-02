@@ -1,0 +1,13 @@
+# Bloco de relatório copiado do $HOME/testes-*/inf_a1.txt da placa (sequência de testes de 02/12/2026, /opt/ods/p3-main)
+Teste de aceitação da build inf_a1 — 2026-12-02 00:42:25 — ods-pc
+Kafka: 34.66.235.91:9093 · I8 051851f (eventos de exemplo, SINTÉTICOS) · A1 5d17305 · tópico ods.industria.defeito_classificado · desde 2026-12-02T03:42:02Z
+
+T-I8C  PASSOU  I8 contínuo, sem reinício                running; RestartCount 0; 0 rodada(s) no teste
+T-I8   PASSOU  I8 eventos (p3-exemplos-i8)                4 de 4 mensagens novas; classes: ANOMALY CONFORMING NON_CONFORMING UNCERTAIN 
+T-C1   PASSOU  contrato pelo validador do A1 (consumidor) 4 de 4 válidas (ods.industria.defeito_classificado/2.0)
+
+Mensagens por tópico, todas as origens (antes → depois):
+  ods.i1.command                              20310 →    20310
+  ods.industria.defeito_classificado          23320 →    23324
+
+Resumo: PASSOU 3, FALHOU 0, AVISO 0

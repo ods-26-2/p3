@@ -1,0 +1,16 @@
+# Bloco de relatório copiado do $HOME/testes-*/inf_a8.txt da placa (sequência de testes de 02/12/2026, /opt/ods/p3-main)
+Teste de aceitação da build inf_a8 — 2026-12-02 00:41:12 — ods-pc
+Kafka: 34.66.235.91:9093 · I7 9e24056, cam0.mp4 em laço (tempo real: sim), source_id cam-entrada · desde 2026-12-02T03:40:19Z
+Memória disponível: 2579 MB → 2759 MB
+
+T-I7C  PASSOU  I7 contínuo, sem reinício                running; RestartCount 0; 2652 volta(s) no log
+T-I7   PASSOU  I7 leituras (cam-entrada)                  5 de 5 mensagens novas: OYD7576,MTK6939,OAU0530,OXG8134,ODF4990
+T-I7G  PASSOU  I7 na GPU (TensorRT)                       artifact_version app-plates-1.0.0-fp16+cct-s-v2-global (das mensagens)
+T-I7T  PASSOU  captured_at recente (A8 abre a cancela)    maior atraso captura→publicação 0.2 s (máximo 120 s)
+T-C1   PASSOU  contrato ods.i7.plate_read (validador do I7) 5 de 5 válidas
+
+Mensagens por tópico, todas as origens (antes → depois):
+  ods.i1.command                  20304 →    20306
+  ods.i7.plate_read               56164 →    56169
+
+Resumo: PASSOU 5, FALHOU 0, AVISO 0

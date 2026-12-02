@@ -23,20 +23,21 @@ avisa e segue). O I4 está fora da build, por decisão do usuário.
 
 Fonte: `./inf.sh status` rodado pelo usuário no `/opt/ods/p3-main` em 02/12, depois da limpeza do disco, do `fstrim` e da
 compilação do Whisper. Os serviços com 0 reinícios foram parados e religados pelo `./inf_i5.sh engines --parar-ods` nessa
-madrugada (o I9 aparece "Up About an hour"). **Não foram testados de novo depois de religados:** o "funciona" abaixo vem do
-estado do container e do último teste de cada build (§0.1).
+madrugada (o I9 aparece "Up About an hour"). **Testados de novo na mesma madrugada (02/12, 00:40–00:45),** pela sequência de
+testes no `/opt/ods/p3-main`: `a8_min` 10/0/0, `inf_a1` 3/0/0, `inf_a2` 5/0/0, `inf_a8` 5/0/0, `inf` 8/0/2 e `inf_a4` 9/1. A falha do
+`inf_a4` (T-I1S) foi do teste: o log do I1 tem `Sessão 'INV1' encerrada (max_frames_reached) | quadros publicados: 150` 21 s depois
+do pedido (corrigido no `inf_a4.sh`, §0.1).
 
 | Build | Serviço | De pé? | Funciona como deveria? | Atende quem consome? |
 |---|---|---|---|---|
-| `inf_a4` | I1 `3b2a9cc` (orquestrador, GPU) + I2 `5f4957c` | **sim**, 0 reinícios | Sim: último aceite 10/10 (nuvem, 25/11); T-I1, T-I1M e T-I2 na `inf` (28/11) | **A4:** sim (o A4 manda `START`/`HEARTBEAT` para o INV1). **A5/A3:** só quando o P3 pede o I1 (`./inf.sh i1 VER3`/`VER6`) |
-| `inf_a8` | I7 `9e24056` contínuo (GPU), `cam0.mp4` em laço | **sim**, 0 reinícios | Sim: aceite 5/0/0 (28/11), `-fp16` | **A8 da nuvem** e o `a8_min` da placa (o `a8_min` decidiu sobre leitura nova do I7 em 01/12) |
-| `inf_a2` | I6 `89143c9` contínuo (QR do A2, `cam0`) | **sim**, 0 reinícios | Sim: aceite 5/0/0 (28/11), QR aceito pelas regras do A2 (válido até 27/12/2026) | **A2:** sim. A chave de teste (`"a"` × 32) é a do A2 da nuvem, porque o web-app dele emite os QR com ela fixa (conferido em 02/12) |
-| `inf_a1` | I8 `051851f` contínuo (4 eventos de exemplo a cada 60 s) | **sim**, 0 reinícios | Sim, como previsto: aceite 3/0/0 (01/12, depois da queda de energia) | **A1:** sim, com eventos **SINTÉTICOS** (sem modelo treinado no I8) |
-| `inf` | I9 `249ac83` contínuo; I3 sob demanda | **sim** (I9 "Up About an hour") | Sim: aceite 8/0/2 (28/11); o I9 só publica quando o I1 roda VER3/VER6 | **A5** (e A3 pela classe pessoa): só quando o P3 pede o I1 VER3/VER6. I3: a `cal-INV1-1` do A4 já está publicada |
+| `inf_a4` | I1 `3b2a9cc` (orquestrador, GPU) + I2 `5f4957c` | **sim**, 0 reinícios | Sim: aceite 9/1 (02/12; a falha é do teste), 150 detecções e 150 trilhas no contrato, `-fp16`; I1 também atendeu VER3 e VER6 (150 quadros cada) | **A4:** sim (o A4 manda `START`/`HEARTBEAT` para o INV1). **A5/A3:** só quando o P3 pede o I1 (`./inf.sh i1 VER3`/`VER6`) |
+| `inf_a8` | I7 `9e24056` contínuo (GPU), `cam0.mp4` em laço | **sim**, 0 reinícios | Sim: aceite 5/0/0 (02/12), `-fp16`, captura → publicação 0,2 s, 2652 voltas sem reinício | **A8 da nuvem** e o `a8_min` da placa (o `a8_min` decidiu sobre leitura nova do I7 em 01/12) |
+| `inf_a2` | I6 `89143c9` contínuo (QR do A2, `cam0`) | **sim**, 0 reinícios | Sim: aceite 5/0/0 (02/12), QR aceito pelas regras do A2 (válido até 27/12/2026) | **A2:** sim. A chave de teste (`"a"` × 32) é a do A2 da nuvem, porque o web-app dele emite os QR com ela fixa (conferido em 02/12) |
+| `inf_a1` | I8 `051851f` contínuo (4 eventos de exemplo a cada 60 s) | **sim**, 0 reinícios | Sim, como previsto: aceite 3/0/0 (02/12), 4/4 no validador do A1 | **A1:** sim, com eventos **SINTÉTICOS** (sem modelo treinado no I8) |
+| `inf` | I9 `249ac83` contínuo; I3 sob demanda | **sim** (I9 "Up About an hour") | Sim: aceite 8/0/2 (02/12; avisos = I4 fora e I5 parado): I1 VER3 → 300 conformidades do I9, I3 publicado | **A5** (e A3 pela classe pessoa): só quando o P3 pede o I1 VER3/VER6. I3: a `cal-INV1-1` do A4 já está publicada |
 | `inf_i5` | I5 `aabe73b` (Whisper na GPU) + P5 simulado | **não** (parada de propósito em 02/12) | Validada: aceite **7/0/0** (02/12), `-fp16`; **o texto em português entra em repetição** (engine FP16) | **A7: não, no momento.** Parada porque, de pé, a placa ficou no limite da memória; sem P5 real, só transcreve o que o P3 tocar (`./inf_i5.sh falar`) |
-| `a8_min` | A8 `c2fe14c` (MySQL, backend, frontend) | **a conferir** (o `./inf.sh status` não lista essa build; foi parada e religada pelo `--parar-ods`) | Último teste 9/1 (01/12; o T-A3 falhou só por tempo do Expo, já corrigido) | Demonstração da VER-5 na placa (grupo `A8-acesso-jetson`) |
+| `a8_min` | A8 `c2fe14c` (MySQL, backend, frontend) | **sim** (o `./inf.sh status` não lista essa build; conferido pelo teste) | Sim: aceite **10/0/0** (02/12): decidiu `OVK7900 -> negado (nao_cadastrado)` sobre leitura nova do I7 | Demonstração da VER-5 na placa (grupo `A8-acesso-jetson`) |
 
-Conferir o `a8_min`: `docker ps --filter name=a8_min --format '{{.Names}} {{.Status}}'`.
 
 **Recursos (02/12):** memória disponível 2,9 GB com a `inf_i5` parada (com ela de pé, chegou a ~2,1 GB e a primeira carga do
 Whisper falha por memória). **Disco: 8,5 GB livres (86%)**, depois da limpeza de 01/12 (4,2 → 12 GB) e das engines do Whisper
@@ -54,6 +55,7 @@ apagados; `sudo fstrim -v /` liberou 3,8 GiB e voltou a ~9 ms (lição no CLAUDE
 | `inf` | I9 `249ac83` contínuo; I3 sob demanda | I9 de pé há 15 h | **8/0/2** (os 2 AVISOS são o I4 e o I5, fora) | `validacao/inf/evidencias/aceite-inf-20261128-120314.txt` |
 | `inf_a1` (01/12) | I8 contínuo | de pé depois da queda de energia | **3/0/0** | `validacao/inf_a1/evidencias/aceite-inf_a1-20261201-181656.txt` |
 | `inf_i5` (02/12) | I5 + P5 simulado | de pé no teste; parada depois | **7/0/0**, `-fp16`, contrato 1/1; texto com repetição | `validacao/inf_i5/evidencias/aceite-inf_i5-20261201-232531.txt` |
+| **sequência de 02/12** (00:40–00:45, `p3-main`) | todas as builds de pé | de pé, 0 reinícios | `a8_min` **10/0/0**, `inf_a1` **3/0/0**, `inf_a2` **5/0/0**, `inf_a8` **5/0/0**, `inf` **8/0/2**, `inf_a4` **9/1** (T-I1S: falso negativo do teste; o I1 encerrou a sessão em 21 s; o teste passou a ler o log com `--timestamps` em vez de `--since`, a rodar de novo) | `validacao/{a8_min,inf_a1,inf_a2,inf_a4,inf_a8,inf}/evidencias/aceite-*-20261202-*.txt` |
 
 **Fora da placa:** o I4, por decisão do usuário; ele depende de uma fonte de vídeo que não seja webcam
 (ver a tabela geral). O I5 está pronto na `inf_i5` (engines compiladas e aceite 7/0/0 em 02/12), mas parado.
@@ -212,7 +214,7 @@ nuvem; o P3 não roda as aplicações nem os S's da nuvem.
 | **A2** Acesso | **Sim** | I6 contínuo (`inf_a2`) | QR de teste aceito pelas regras do A2, com a chave dele |
 | **A1** Indústria | **Sim, com dados sintéticos** | I8 contínuo (`inf_a1`) | Sempre os mesmos 4 eventos de exemplo; sem P7 |
 | **A5** EPI | **Só com o P3 disparando o I1** | I1 VER3 → I9 (`inf_a4` + `inf`) | O A5 não manda `START`; falta a calibração das câmeras dele |
-| **A3** Monitoramento | **Só com o P3 disparando o I1** | I1 VER6 → I2 (+ I9 pela classe pessoa) | O A3 não manda `START`; VER6 ainda não rodado na placa |
+| **A3** Monitoramento | **Só com o P3 disparando o I1** | I1 VER6 → I2 (+ I9 pela classe pessoa) | O A3 não manda `START`. O I1 VER6 rodou na placa em 02/12 (150 quadros, `app-epi`); falta conferir a contagem do I2 e do I9 depois dele |
 | **A7** Restaurante | **Não** | (`inf_i5` parada) | Pronta para subir (7/0/0), mas o texto repete (FP16) e não há P5 real |
 | **A6** Libras | **Não** | (I4 fora) | Ver o I4 na tabela geral |
 

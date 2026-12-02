@@ -285,10 +285,18 @@ avaliar_contrato() {   # avaliar_contrato <id> <o quê> <saída>
   else registrar "$1" FALHOU "$2" "$v de $t válidas; 1º erro: $e"; fi
 }
 
+# Linhas do log de um container a partir de um instante UTC (AAAA-MM-DDTHH:MM:SSZ), sem o horário na frente.
+# Não usa "docker logs --since": na placa (02/12/2026, Docker com o store do containerd) o T-I1S não achou
+# "Sessão 'INV1' encerrada" com --since, embora a linha estivesse no log 21 s depois do início do teste. Com
+# --timestamps, a comparação é de texto (ISO 8601 em UTC), feita aqui.
+logs_desde() {   # logs_desde <container> <desde> [linhas]
+  docker logs --timestamps --tail "${3:-5000}" "$1" 2>&1 | awk -v t0="$2" '$1 >= t0 { sub(/^[^ ]+ /, ""); print }'
+}
+
 esperar_sessao() {   # esperar_sessao <container> <equipe> <desde> <segundos>
   local limite=$((SECONDS + $4))
   while (( SECONDS < limite )); do
-    docker logs --since "$3" "$1" 2>&1 | grep -q "Sessão '$2' encerrada" && return 0
+    logs_desde "$1" "$3" | grep -q "Sessão '$2' encerrada" && return 0
     sleep 5
   done
   return 1
@@ -327,7 +335,7 @@ testar() {
   local ram_depois restarts_depois oom
   ram_depois=$(livre_ram_mb)
   restarts_depois=$(docker inspect -f '{{.RestartCount}}' "$c1")
-  docker logs --since "$t0" "$c1" > "$pasta/i1.log" 2>&1 || true
+  logs_desde "$c1" "$t0" > "$pasta/i1.log" || true
   oom=$(grep -c 'OUT_OF_MEMORY' "$pasta/i1.log" || true)
 
   etapa "Lendo as mensagens novas e conferindo o contrato"
@@ -573,11 +581,11 @@ p4_testar() {   # p4_testar [VIDEO] [QUADROS]
     t0=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     publicar_comando "{\"action\": \"START\", \"squad\": \"$equipe\", \"source\": \"video\", \"source_id\": \"$sid\", \"max_frames\": $quadros}"
     sleep 5
-    if docker logs --since "$t0" "$c1" 2>&1 | grep -q "START repetido para equipe ativa '$equipe'"; then
+    if logs_desde "$c1" "$t0" | grep -q "START repetido para equipe ativa '$equipe'"; then
       aviso "a equipe $equipe já tinha uma sessão ativa no I1 (o A4?): o I1 ignorou a fonte deste pedido"
     fi
     esperar_sessao "$c1" "$equipe" "$t0" 300 && sessao=1
-    docker logs --since "$t0" "$c1" > "$pasta/i1.log" 2>&1 || true
+    logs_desde "$c1" "$t0" > "$pasta/i1.log" || true
     grep -q "Carregando" "$pasta/i1.log" && comecou=1
   fi
   parar_p4

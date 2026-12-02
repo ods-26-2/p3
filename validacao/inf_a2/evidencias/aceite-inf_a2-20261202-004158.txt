@@ -1,0 +1,18 @@
+# Bloco de relatório copiado do $HOME/testes-*/inf_a2.txt da placa (sequência de testes de 02/12/2026, /opt/ods/p3-main)
+Teste de aceitação da build inf_a2 — 2026-12-02 00:41:58 — ods-pc
+Kafka: 34.66.235.91:9093 · I6 89143c9, a2-qr.mp4 em laço (tempo real: sim), source_id cam0 · desde 2026-12-02T03:41:17Z
+Chave AES: a de teste do A2 ("a" × 32)
+
+T-I6C  PASSOU  I6 contínuo, sem reinício                running; RestartCount 0
+T-I6   PASSOU  I6 leituras (cam0)                         2 de 2 mensagens novas
+T-I6Q  PASSOU  QR aceito pelas regras do A2               CPF 12345678909, válido até 27/12/2026
+T-I6T  PASSOU  captura → publicação (A2: até 2 s)    maior atraso 0.0 s
+T-C1   PASSOU  contrato ods.i6.code_read (validador do I6) 2 de 2 válidas
+
+Mensagens por tópico, todas as origens (antes → depois):
+  ods.i6.code_read                23488 →    23490
+
+O teste confere a leitura do QR e as regras de validade do A2 (sem o A2). A catraca e a foto do
+S4 são do A2 da nuvem: a decisão aparece no log dele ("Código válido." / "Código inválido.").
+
+Resumo: PASSOU 5, FALHOU 0, AVISO 0
