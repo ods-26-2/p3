@@ -27,6 +27,7 @@ import datetime
 import math
 import os
 import signal
+import subprocess
 import sys
 import time
 import uuid
@@ -67,7 +68,21 @@ def agora_iso() -> str:
 
 
 def carregar(caminho: Path) -> np.ndarray:
-    dados, taxa = sf.read(str(caminho), dtype="float32", always_2d=True)
+    try:
+        dados, taxa = sf.read(str(caminho), dtype="float32", always_2d=True)
+    except Exception as err:  # noqa: BLE001
+        # Na Jetson (aarch64) o soundfile usa a libsndfile do Ubuntu 22.04, que não abre OGG/Opus (os
+        # áudios do WhatsApp em /app/data, como o audio4.ogg: "file is malformed", 01/12/2026). O ffmpeg
+        # da imagem decodifica direto para 16 kHz mono S16LE.
+        print(f"[P5-sim] soundfile não leu {caminho.name} ({err}); usando o ffmpeg")
+        saida = subprocess.run(
+            ["ffmpeg", "-v", "error", "-nostdin", "-i", str(caminho),
+             "-f", "s16le", "-acodec", "pcm_s16le", "-ac", "1", "-ar", str(TAXA), "-"],
+            capture_output=True, check=False,
+        )
+        if saida.returncode != 0 or not saida.stdout:
+            raise RuntimeError(f"ffmpeg também falhou: {saida.stderr.decode(errors='replace')[-200:]}") from err
+        return np.frombuffer(saida.stdout, dtype="<i2").astype(np.float32) / 32768.0
     dados = dados.mean(axis=1)
     if taxa != TAXA:
         d = math.gcd(int(taxa), TAXA)

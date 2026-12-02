@@ -353,7 +353,8 @@ testar() {
   estados=$(docker inspect -f '{{.State.Status}}' "$cs")
   docker logs "$c5" > "$pasta/i5.log" 2>&1 || true
   docker logs --since "$t0" "$cs" > "$pasta/p5-sim.log" 2>&1 || true
-  oom=$(grep -ciE 'OUT_OF_MEMORY|NvMap.*error|out of memory|CUDA error 2' "$pasta/i5.log" || true)
+  # Só o que aconteceu durante o teste (a partida do I5 pode ter tido erros de memória antes de carregar)
+  oom=$(docker logs --since "$t0" "$c5" 2>&1 | grep -ciE 'OUT_OF_MEMORY|NvMap.*error|out of memory|CUDA error 2' || true)
 
   etapa "Lendo as transcrições novas e conferindo o contrato"
   ler_novas ods.i5.transcript "$pasta/i5.transcript.jsonl"
