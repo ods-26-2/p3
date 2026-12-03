@@ -1,0 +1,15 @@
+Suítes da cadeia do A6 — 2026-12-03 19:33:08 — ods-pc
+
+== R-A6: integração da APL-2 (testar_com_s6.py: A6 -> S6 real pelo Kafka) na imagem ods-a6
+testar_com_s6.py --frase "o aluno foi ao banco" --timeout 60 · broker 172.18.4.56:9093
+ [PASSO 1 - A6] PRÉ-VALIDAÇÃO & SUGESTÃO DE CORREÇÃO ANTES DO ENVIO
+ -> Todas as palavras já estão no LEXICON.
+ -> Ordem Gramatical Libras : ['ALUNO', 'BANCO']
+ -> Marcador Facial         : NEUTRO
+ [PASSO 2 - A6 -> S6] PUBLICANDO `ods.s6.synthesis.command`
+[OK] Comando enviado! Aguardando `ods.s6.synthesis.reply` do S6 (correlation_id=dc51d3e2-58de-4bc8-a86f-f2b8cfcea50a) por até 60s...
+[AVISO] Tempo esgotado aguardando reply do S6.
+CONFERÊNCIA NO KAFKA: o S6 respondeu ao comando dc51d3e2-58de-4bc8-a86f-f2b8cfcea50a (ods.s6.synthesis.reply)
+
+Resumo
+  R-A6  AVISO  o S6 respondeu (conferido no Kafka), mas o script do A6 perdeu a resposta: ele assina o tópico com "latest" e um poll de 1 s antes de mandar o comando (defeito do script da APL-2)

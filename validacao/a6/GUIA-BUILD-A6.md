@@ -124,7 +124,9 @@ O texto dos sinais não é conferido: a INV-2 diz que o modelo geral acerta pouc
   e A6 → S6 real → A6. Só o AVISO da tela com o S6 simulado (defeito do A6). `./a6.sh repos`
   ([`evidencias/repos-a6-20261203-183654.txt`](evidencias/repos-a6-20261203-183654.txt)): R-S6 10/1 (como no
   notebook), R-I4 **66 passed** (pyarrow 17.0.0 + numpy 1.26.4: a fixação resolveu os 3 de parquet), R-A6 "tempo
-  esgotado" (o script perdeu a resposta; a conferência pelo Kafka foi acrescentada depois, ainda não rodada na placa).
+  esgotado" (o script perdeu a resposta). Com a conferência pelo Kafka (`bb3b5a5`): **R-A6 AVISO**, o S6 respondeu
+  ao `correlation_id` do script e o script perdeu a resposta
+  ([`evidencias/repos-a6-20261203-193307.txt`](evidencias/repos-a6-20261203-193307.txt)).
 
 ## Limitações (defeitos das equipes; sem contorno sem editar o código)
 

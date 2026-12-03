@@ -800,5 +800,8 @@
 
 ### 2026-12-03 20:30 — repos a6 de novo na placa (versão sem a conferência pelo Kafka)
 - R-A6 de novo "Tempo esgotado" (2 de 2): o script da APL-2 perde a resposta de forma reproduzível. Evidência: validacao/a6/evidencias/repos-a6-20261203-192523.txt.
-- Acesso de casa: 200.17.66.56 só deixa passar 22 e 80 (8086 e 9092–9096 fechadas); Kafka da nuvem 34.66.235.91:9093 responde (51 tópicos ods.*).
-- Próximo: commit/push da conferência pelo Kafka (aguarda o usuário); proxy com senha se a 8086 for aberta.
+- Próximo: commit/push da conferência pelo Kafka (aguarda o usuário).
+
+### 2026-12-03 20:40 — R-A6 com a conferência pelo Kafka (placa, bb3b5a5)
+- R-A6 AVISO: o S6 respondeu ao correlation_id do script; o script da APL-2 perdeu a resposta. Evidência: validacao/a6/evidencias/repos-a6-20261203-193307.txt.
+- Cadeia do A6 fechada na placa. Pendente: recados à APL-2 e à INV-2.
