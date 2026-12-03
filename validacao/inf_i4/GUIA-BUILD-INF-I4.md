@@ -3,6 +3,11 @@
 Guia de execução e de teste da build `builds/inf_i4` (P3 · SIS-1), montada em 02/12/2026 a pedido do usuário. O vídeo
 de teste é o `INV2.mp4` da pasta da SIS-2 (`/home/sys2/SIS-2/videos`).
 
+> **03/12/2026 (decisão do usuário):** a build passou a ser a **base da `builds/a6`** (cadeia do A6 inteira na placa,
+> guia em [`../a6/GUIA-BUILD-A6.md`](../a6/GUIA-BUILD-A6.md)): **Kafka da placa** (`172.18.4.56:9093`, o da nuvem só
+> por `inf_i4.local.env`) e I4 `d003f95` (o `s6_synthesis/` saiu do repositório e do Dockerfile; o `ao_vivo` e o
+> `ods_bus` não mudaram). Onde este guia diz "Kafka da nuvem", leia "Kafka da build". O `./a6.sh` sobe esta build.
+
 **Estado (02/12/2026): ainda não rodada na Jetson.** No notebook, foram validados:
 - `bash -n`, YAML e interpolação das variáveis, e `pyflakes`;
 - o `p4_video_sim.py`, com uma ponte P4R1 falsa no lugar do GStreamer e vídeos MP4 gerados: dois pedidos tocados em
@@ -59,13 +64,15 @@ sudo fstrim -v /                      # depois da 1ª construção (CLAUDE.md §
 **O texto dos sinais não é conferido.** A própria INV-2 diz que o modelo geral acerta "quase zero ao vivo". O relatório
 lista os sinais e a confiança para avaliar com a equipe.
 
-## 4. Pendências da INV-2 (34d436c, 02/12)
+## 4. Pendências da INV-2 (34d436c, 02/12; revistas no d003f95, 03/12)
 
-- `abrir_fonte` não existe: o modo CALIBRADO não parte (`ao_vivo_calibrado.py`, `calibrar_libre_se.py`).
+- ~~`abrir_fonte` não existe~~ (resolvido no `fb0c0fc`: `camera_local.py`; o modo CALIBRADO só abre webcam/stream local e recusa arquivo).
+- Perfil `jetson` do compose deles (`d003f95`): `--expr-model models/expression_model_v1.pt` relativo a `/app`, mas os modelos ficam em `/models`: o container cai na partida (esta build usa `--expr-rules`).
+- Três testes do S6 (`tests/test_s6_*.py`) importam o pacote `s6`, que não existe no repositório `i4`.
 - A calibração é de uma pessoa só (`lucas`).
 - `pyarrow` e `mediapipe` sem versão fixa (esta build contorna o pyarrow).
 - `--p4-source` × `--source` no `ao_vivo.py`.
-- Repo `s6` vazio (o S6 continua dentro do I4; esta build não o sobe).
+- ~~Repo `s6` vazio~~ (resolvido em 03/12: `s6` `6cac9d6`, que a `builds/a6` sobe).
 - Dizer qual modo vai na demonstração e com que fonte; o `INV2.mp4` da SIS-2 é o vídeo de teste.
 
 ## 5. Remover

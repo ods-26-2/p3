@@ -1,124 +1,96 @@
-# ODS — build do A6 · Libras / acessibilidade (APL-2)
-# Montada a partir do código atual (main do a6 e do i4, 13/11/2026), não só do plano 6c.
+# ODS — build do A6 · Libras / acessibilidade (APL-2), com a cadeia inteira NA PLACA (P3 / SIS-1).
 #
-# O que o código do A6 usa no Kafka (kafka_integration.py):
-#   consome ods.i4.sign, ods.i4.facial_marker, ods.s6.synthesis.reply, ods.i4.lexicon_capture.reply
-#   publica ods.s6.synthesis.command, ods.i4.lexicon_capture.command
+#   cd builds/a6 && ./a6.sh        (sobe a inf_i4 se faltar, confere a placa, baixa o código, constrói e sobe)
 #
-# Composição:
-#   a6           tradutor (servidor web + cliente Kafka, porta A6_PORTA). Roda com --no-mock:
-#                o S6 que responde é o real. A página do tradutor continua usando o motor
-#                interno do A6 para a pré-visualização (é assim que o APL-2 fez).
-#   s6           síntese de Libras · INV-2, construído de i4/s6_synthesis (o repo s6 está vazio).
-#                Grava as trajetórias num volume compartilhado com o A6, como o próprio S6 pede
-#                (TrajectoryStore: "quem consome precisa enxergar essa pasta").
-#   i4-amostra   perfil "i4", sob demanda: publicador de amostra do próprio I4
-#                (pipeline/publica_amostra.py) com um sinal do léxico. Usa a imagem do s6.
+# Desenho (03/12/2026, decisão do usuário): tudo na Jetson, no Kafka da turma NA PLACA.
 #
-# Fora, com o motivo:
-#   I4 ao vivo   depende do servidor de vídeo em C++ do INV-2 (src/server.cpp) e de torch +
-#                mediapipe; sem contrato com o P4. Comandos de captura de léxico ficam sem resposta.
-#   P4, P5, S4   a 6c lista para o A6, mas o código atual não os consome
-#   I5           o A6 não consome ods.i5.transcript no código atual
+#   inf_i4 (base, outra build)   p4-sim toca o INV2.mp4 -> i4 (ao vivo, modelo geral) -> ods.i4.sign,
+#                                ods.i4.facial_marker. Reaproveitada como está: pyarrow fixado, P4 simulado.
+#   a6   tradutor (APL-2): servidor web (porta A6_PORTA) + Kafka. Consome ods.i4.sign, ods.i4.facial_marker,
+#        ods.s6.synthesis.reply, ods.i4.lexicon_capture.reply; publica ods.s6.synthesis.command.
+#        Dockerfile da própria APL-2, com --no-mock (sem o S6/I4 simulado respondendo no Kafka).
+#   s6   síntese de Libras (INV-2), repositório próprio desde 03/12: atende ods.s6.synthesis.command e
+#        responde ods.s6.synthesis.reply (trajetória gravada no volume s6-trajetorias). Dockerfile da INV-2.
 #
-# Uso: ./a6.sh · ./a6.sh amostra · ./a6.sh status · ./a6.sh parar
-
+# Mínimo pelo código: o A6 (f9bd2d8) não consome I5, P5 nem S4; a 6c os lista, mas ficam de fora.
+#
+# Limitações conhecidas (defeitos das equipes, sem contorno possível sem editar o código):
+#   - A TELA DO A6 MOSTRA A RESPOSTA DO S6 SIMULADO INTERNO: translate_pt_to_libras (servidor_a6.py) publica
+#     o comando ao S6 real, mas monta a tela com mock_service.handle_s6_synthesis_command; a resposta do S6
+#     real só aparece no log do A6. O ./a6.sh testar prova o S6 real pelo Kafka e avisa disso (T-A6M).
+#   - O grupo do A6 é fixo no código (A6-libras-correcao): um A6 no mesmo broker dividiria os sinais. Por
+#     isso a build usa o broker da placa.
+#   - A captura de léxico (ods.i4.lexicon_capture) também responde pelo simulado interno; o I4 não a atende.
+#   - A frase em português vem da API Qwen3 (Cloud Run da APL-2, na internet): sem rede, o A6 segue sem ela.
 name: ods-a6
+
+x-log: &log
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
 
 services:
 
-  a6:
-    build: ${SRC_DIR:?defina SRC_DIR}/a6
-    image: ods-a6:${A6_REF:?fixe o commit do a6}
-    restart: unless-stopped
-    command: ["python", "servidor_a6.py", "--host", "0.0.0.0", "--port", "8080", "--no-mock"]
-    environment:
-      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BROKER:?defina KAFKA_BROKER}
-      KAFKA_AUTO_OFFSET_RESET: latest
-    volumes:
-      # Pasta onde o A6 procura a trajetória pelo nome do arquivo de trajectory_ref.
-      # Na primeira subida o volume recebe os exemplos que vêm na imagem do A6.
-      - trajetorias:/app/avatar/entry
-    ports:
-      - "${A6_PORTA:-8086}:8080"
-    depends_on:
-      kafka-topicos: { condition: service_completed_successfully }
-
-  s6:
-    # Síntese de Libras · INV-2. O repo não tem Dockerfile; este é do P3 e só leva o que o
-    # S6 usa (numpy, pandas, pyarrow, confluent-kafka): nada de torch nem mediapipe.
-    build:
-      context: ${SRC_DIR}/i4
-      dockerfile_inline: |
-        FROM python:3.11-slim-bookworm
-        ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/app
-        RUN pip install --no-cache-dir numpy==1.26.4 pandas==2.2.3 pyarrow==17.0.0 confluent-kafka==2.6.1
-        WORKDIR /app
-        COPY ods_bus/ ods_bus/
-        COPY pipeline/ pipeline/
-        COPY s6_synthesis/ s6_synthesis/
-        COPY lexicon/ lexicon/
-        CMD ["python", "-m", "s6_synthesis.bus_service", "--lexicon-dir", "lexicon", "--trajectory-dir", "/trajetorias"]
-    image: ods-s6:${I4_REF:?fixe o commit do i4}
-    restart: unless-stopped
-    environment:
-      ODS_KAFKA_BOOTSTRAP: ${KAFKA_BROKER}
-    volumes:
-      - trajetorias:/trajetorias
-    depends_on:
-      kafka-topicos: { condition: service_completed_successfully }
-      # O A6 cria o volume primeiro, para os exemplos dele entrarem na pasta.
-      a6: { condition: service_started }
-
-  i4-amostra:
-    # Publica um sinal do léxico como ods.i4.sign, com o publicador do próprio I4.
-    image: ods-s6:${I4_REF}
-    pull_policy: never
-    profiles: [i4]
-    restart: "no"
-    environment:
-      ODS_KAFKA_BOOTSTRAP: ${KAFKA_BROKER}
-    command: ["python", "-m", "pipeline.publica_amostra",
-              "--parquet", "lexicon/lexicon-${I4_AMOSTRA_SINAL:-Aluno}.parquet", "--source-id", "cam0"]
-
   kafka-topicos:
-    # Cria, se ainda não existirem, os tópicos desta build no Kafka da turma. Roda e termina.
+    # Cria, se ainda não existirem, os tópicos de A6 <-> S6 no Kafka da build (os do I4 são da inf_i4).
     image: confluentinc/cp-kafka:latest
     restart: "no"
     entrypoint: ["sh", "-c"]
     command:
-      - >
-        for t in ods.i4.sign ods.i4.keypoints ods.i4.facial_marker
-        ods.i4.lexicon_capture.command ods.i4.lexicon_capture.reply
-        ods.s6.synthesis.command ods.s6.synthesis.reply ods.artifact.published; do
-        kafka-topics --bootstrap-server ${KAFKA_BROKER} --create --if-not-exists
-        --topic $$t --partitions 1 --replication-factor 1 || exit 1; done
+      - |
+        for t in ods.s6.synthesis.command ods.s6.synthesis.reply \
+                 ods.i4.lexicon_capture.command ods.i4.lexicon_capture.reply; do
+          kafka-topics --bootstrap-server ${KAFKA_BROKER:?defina KAFKA_BROKER} --create --if-not-exists \
+            --topic $$t --partitions 1 --replication-factor 1 || exit 1
+        done
 
-
-  aceite:
-    # Teste de aceitação (a6.sh testar): aceite/aceite_a6.py + biblioteca ../comum/aceite.
+  s6:
+    <<: *log
     build:
-      context: ../comum/aceite
-      dockerfile_inline: |
-        FROM python:3.11-slim-bookworm
-        RUN pip install --no-cache-dir confluent-kafka==2.6.1 cryptography==43.0.3
-    image: ods-aceite:1
-    profiles: [aceite]
-    restart: "no"
-    user: "${UID_GID:-1000:1000}"
+      context: ${SRC_DIR:?defina SRC_DIR}/s6
+      dockerfile: dockerfile.python
+      args:
+        REQS: requirements-s6.txt
+    image: ods-s6:${S6_REF:?fixe o commit do s6}
+    restart: unless-stopped
+    # O comando do compose da INV-2, com o grupo da placa
+    command: ["python", "-u", "bus_service.py",
+              "--lexicon-dir", "lexicon_parquet",
+              "--trajectory-dir", "/data/trajectories",
+              "--lexicon-version", "${S6_LEXICON_VERSION:-lexicon-a6-1.3}",
+              "--group-id", "${S6_GROUP_ID:-S6-synthesis-jetson}"]
     environment:
-      KAFKA_BROKER: ${KAFKA_BROKER}
-      RESULT_DIR: /resultados
-      B4_DIR: /b4
-      I4_AMOSTRA_SINAL: ${I4_AMOSTRA_SINAL:-Aluno}
-      TRAJETORIAS_DIR: /trajetorias
-    command: ["python", "-u", "/aceite/aceite_a6.py"]
+      ODS_KAFKA_BOOTSTRAP: ${KAFKA_BROKER}
+      PYTHONUNBUFFERED: "1"
     volumes:
-      - ./aceite:/aceite:ro
-      - ../comum/aceite:/comum:ro
-      - ${SRC_DIR}/b4/tests/integration:/b4:ro
-      - ./resultados:/resultados
-      - trajetorias:/trajetorias:ro
+      # Trajetórias (s6://trajectories/<arquivo>). O A6 de hoje não as lê (ver o cabeçalho).
+      - s6-trajetorias:/data/trajectories
+    depends_on:
+      kafka-topicos: { condition: service_completed_successfully }
+
+  a6:
+    <<: *log
+    build:
+      context: ${SRC_DIR}/a6
+    image: ods-a6:${A6_REF:?fixe o commit do a6}
+    restart: unless-stopped
+    command: ["python", "servidor_a6.py", "--host", "0.0.0.0", "--port", "8080", "--no-mock"]
+    environment:
+      # O A6 lê KAFKA_BOOTSTRAP_SERVERS (e, se faltar, ODS_KAFKA_BOOTSTRAP); o Dockerfile dele fixa a nuvem
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BROKER}
+      ODS_KAFKA_BOOTSTRAP: ${KAFKA_BROKER}
+      PYTHONUNBUFFERED: "1"
+      # Vazios: o A6 usa os valores do próprio código (a6.secrets.env.exemplo)
+      QWEN3_API_URL: ${QWEN3_API_URL:-}
+      QWEN3_API_KEY: ${QWEN3_API_KEY:-}
+      # A chamada ao Qwen3 é feita dentro do laço do consumidor: o padrão do código (270 s) seguraria os
+      # sinais do I4 se a API travar. 60 s é o valor do .env da própria APL-2.
+      QWEN3_TIMEOUT: "60"
+    ports:
+      - "${A6_PORTA:-8086}:8080"
+    depends_on:
+      kafka-topicos: { condition: service_completed_successfully }
+      s6: { condition: service_started }
 
 volumes:
-  trajetorias: {}
+  s6-trajetorias:

@@ -1,0 +1,113 @@
+# Guia — build `a6`: cadeia do A6 (Libras) inteira na Jetson
+
+Build refeita em 03/12/2026 (decisão do usuário): tudo na placa, no **Kafka da turma da placa**
+(`172.18.4.56:9093`), com o vídeo `INV2.mp4` da pasta da SIS-2.
+
+```
+p4-sim ──INV2.mp4 (memória compartilhada P4R1)──> i4 ──ods.i4.sign / ods.i4.facial_marker──> a6
+   (build inf_i4)                                (inf_i4)                                    │  ▲
+                                                           ods.s6.synthesis.command ─────────┘  │
+                                                   s6 ──── ods.s6.synthesis.reply ──────────────┘
+                                                (build a6)
+```
+
+| Componente | Repositório e commit | Onde | Observação |
+|---|---|---|---|
+| A6 (APL-2) | `a6` `main` `f9bd2d8` (01/12) | `builds/a6` | Dockerfile da equipe, `--no-mock`, porta 8086 |
+| S6 (INV-2) | `s6` `main` `6cac9d6` (03/12) | `builds/a6` | Dockerfile da equipe; grupo `S6-synthesis-jetson` |
+| I4 (INV-2) | `i4` `main` `d003f95` (03/12) | `builds/inf_i4` | imagem do P3 (`pyarrow==17.0.0`), modelo geral, `--expr-rules padrao` |
+| P4 | simulado pelo P3 | `builds/inf_i4` | `p4_video_sim.py`, toca o `INV2.mp4` quando pedido |
+
+Fora, pelo código: o A6 não consome I5, P5 nem S4 (a 6c os lista).
+
+## Passos na placa
+
+Rodar do worktree **`/opt/ods/p3-main`**, só com os scripts da build (sem `./ods.sh trocar`).
+
+1. **Remover a `a8_min`, antes de atualizar o clone** (o `limpar.sh` dela sai do Git nesta atualização):
+
+   ```bash
+   cd /opt/ods/p3-main/builds/a8_min
+   ./limpar.sh --imagens          # containers + imagens ods-a8-backend/frontend:c2fe14c + cache de build
+   # opcional: ./limpar.sh --dados (apaga o banco MySQL de teste; pede para digitar "a8_min")
+   ```
+
+   A `inf_a8` (I7) não é tocada. A pasta `builds/a8_min` fica com os arquivos fora do Git
+   (`a8_min.secrets.env`, `resultados/`): depois da atualização, `rm -rf /opt/ods/p3-main/builds/a8_min`
+   (as evidências já estão em `validacao/a8_min/evidencias/`).
+
+2. **Atualizar o clone e conferir a placa:**
+
+   ```bash
+   cd /opt/ods/p3-main && git fetch && git checkout --detach origin/main
+   df -h /                         # a imagem do I4 (torch + MediaPipe) tem alguns GB: >= 8 GB livres
+   free -m
+   docker ps --filter name='^kafka$' --format '{{.Status}}'
+   ```
+
+3. **Subir** (sobe a `inf_i4` antes, se ela não estiver de pé; constrói o I4, o S6 e o A6 na 1ª vez):
+
+   ```bash
+   cd /opt/ods/p3-main/builds/a6 && ./a6.sh
+   sudo fstrim -v /                # depois de construir imagens grandes (lição de 02/12)
+   docker builder prune -af
+   ```
+
+   Esperado no fim: `S6 ouvindo ods.s6.synthesis.command`, `tradutor do A6: http://172.18.4.56:8086`,
+   `A6 conectado ao Kafka 172.18.4.56:9093`.
+
+4. **Testar:**
+
+   ```bash
+   ./a6.sh testar                  # → resultados/aceite-a6-<data>.txt (copiar para validacao/a6/evidencias/)
+   ```
+
+5. **Usar:** abrir `http://172.18.4.56:8086`; `./a6.sh tocar` toca o `INV2.mp4` (os sinais aparecem
+   na tela e no log); `./a6.sh traduzir "o aluno foi ao banco"` pede uma síntese ao S6.
+
+## Resultado esperado do `./a6.sh testar`
+
+| Item | Esperado | O que confere |
+|---|---|---|
+| T-A6C | PASSOU | A6 e S6 de pé, sem reinício durante o teste |
+| T-A6W | PASSOU | página do tradutor (HTTP 200) e léxico carregado (o `kafka_connected` do A6 não serve: fica `true` mesmo sem broker) |
+| T-GRP | PASSOU | grupos `A6-libras-correcao` e `S6-synthesis-jetson` com consumidor no broker |
+| T-A6S | PASSOU | o pedido de tradução gerou um `ods.s6.synthesis.command` do A6, válido pelo validador da INV-2 |
+| T-S6 | PASSOU | o S6 real respondeu com `correlation_id` do comando, `status OK`, envelope válido |
+| T-A6R | PASSOU | o A6 consumiu a resposta do S6 real (aparece no log) |
+| **T-A6M** | **AVISO** | **a tela usa a trajetória do S6 simulado do A6, não a do S6 real** (defeito do A6, abaixo) |
+| T-P4S | PASSOU | o P4 simulado tocou o `INV2.mp4` até o fim |
+| T-I4 | PASSOU | o I4 publicou `ods.i4.sign` durante o vídeo |
+| T-A6I | PASSOU | o A6 recebeu os sinais (`I4 -> A6` no log) |
+| T-A6D | PASSOU | o A6 não descartou nenhuma mensagem |
+| T-QW | PASSOU ou AVISO | frase em português pela API Qwen3 (precisa de internet na placa) |
+
+O texto dos sinais não é conferido: a INV-2 diz que o modelo geral acerta pouco ao vivo.
+
+## Limitações (defeitos das equipes; sem contorno sem editar o código)
+
+- **A6 (APL-2): a tela mostra o S6 simulado.** `translate_pt_to_libras` (`servidor_a6.py`) publica o comando
+  ao S6 real, mas monta a resposta da tela com `mock_service.handle_s6_synthesis_command`. A resposta real só vai
+  ao log. Correção sugerida: esperar a `ods.s6.synthesis.reply` com o `correlation_id` do comando (o consumidor
+  já a recebe) e ler a trajetória pelo `trajectory_ref` (volume do S6 compartilhado, como o próprio S6 sugere).
+- **A6:** grupo do Kafka fixo no código (`A6-libras-correcao`); captura de léxico também respondida pelo simulado.
+- **A6: chave da API Qwen3 pública** no repositório (`.env`, `qwen3-frases-deploy/api_key.txt`, padrão no
+  código). Recomendado trocar a chave. A build aceita outra em `a6.secrets.env`.
+- **I4 (INV-2):** o perfil `jetson` do compose deles passa `--expr-model models/expression_model_v1.pt`, caminho
+  que não existe no container (os modelos ficam em `/models`): a build usa `--expr-rules padrao`. O `pyarrow`
+  segue sem teto (a build fixa 17.0.0). O modo calibrado só abre webcam/stream local e vale para o Lucas.
+  Três testes do S6 no repositório `i4` importam o pacote `s6`, que não existe lá.
+- **Câmera real:** o I4 lê o P4 simulado. Para a IMX519 pelo P4 da SIS-2, combinar com ela (o P3 não roda nem
+  altera o P4 da `sys2`).
+
+## Validação feita (03/12/2026, notebook, fora da placa)
+
+- S6 `6cac9d6` real, sem Kafka: léxico de 20 sinais em 1,4 s; `ALUNO BANCO HOJE` + `INTERROGATIVA_SN` → resposta
+  conforme (257 quadros, `HOJE` em `unknown_signs`); versão de léxico errada → `UNKNOWN_LEXICON_VERSION`.
+- A6 `f9bd2d8` ↔ S6 `6cac9d6` com o código real das duas equipes: o comando do A6 passa no validador do S6; a
+  resposta do S6 passa no validador do A6 e é avaliada (`status OK`, `trajectory_ref`).
+- I4 `d003f95` → A6: sinais e marcador montados com o `ods_bus` do I4 passam no validador do A6 e são processados.
+- `./a6.sh testar` com `docker` e `curl` falsos e as mensagens reais acima: cenário bom PASSOU 11, AVISO 1
+  (T-A6M); cenário com defeitos (S6 mudo, I4 sem sinais, grupos vazios, mensagem descartada) aponta as falhas.
+- `bash -n` dos scripts; compose conferido por YAML e interpolação. **Falta:** `docker compose config` real,
+  `shellcheck`, construção das imagens e execução na placa.

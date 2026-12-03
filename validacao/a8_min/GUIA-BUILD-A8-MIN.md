@@ -1,5 +1,7 @@
 # Guia — build `a8_min` (só a aplicação A8 na Jetson)
 
+> **Build removida em 03/12/2026** (decisão do usuário): a pasta `builds/a8_min` saiu do repositório e as imagens saem da placa com o `limpar.sh --imagens` dela, rodado antes da atualização. Este guia e as evidências ficam como registro.
+
 P3 / SIS-1, 01/12/2026. Para a demonstração de sexta, com o A8 rodando na placa.
 
 ## 1. O que sobe

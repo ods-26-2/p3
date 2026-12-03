@@ -34,7 +34,7 @@ Antes da primeira subida: `cp <app>.secrets.env.exemplo <app>.secrets.env` e pre
 | A3 | a3, s3, i2, s1 | `./a3.sh video` (p4+i1) · `./a3.sh cadeia` (s4, s5) | 8501 | S2 (sem Kafka) |
 | A4 | a4-back, a4-front, i2, s1, s4 | `./a4.sh calibrar` (i3) · `./a4.sh video` (p4+i1 com modelo app-volei) · `cadeia`: s5 | 3000, 8000, 18084 | P7 (sem Kafka) |
 | A5 | a5-backend, a5-frontend, s3, s4 | `./a5.sh cadeia` (i9, i2, s1) · `./a5.sh video` (p4 + i1 na GPU com o modelo de EPI `app-epi`; vídeo `VIDEO_ARQUIVO`) | 8095 | S2 (sem Kafka) |
-| A6 | a6, s6 (do repo i4) | `./a6.sh amostra` (sinal do léxico como I4) | 8086 | I4 ao vivo (servidor C++ próprio), P4/P5/S4 |
+| A6 | a6, s6 (repo `s6`), sobre a `inf_i4` (I4 + P4 simulado) | `./a6.sh tocar` · `./a6.sh traduzir` | 8086 | I5, P5, S4 (o código do A6 não os consome) |
 | A7 | a7 | `./a7.sh fala` (I5 transcreve um áudio) | 8000 | P5 (sem Kafka), S3/S4/S5 |
 | A8 | ver `a8/` (validada na Jetson em 12/11/2026) | | 3000, 8081 | S2 |
 
@@ -109,19 +109,20 @@ argumentos do cenário 1 da equipe, com `P2_BACKEND=trt` e o `tensorrt` no `PYTH
 
 | Build | Sobe por padrão | Sob demanda | Testes | Guia |
 |---|---|---|---|---|
-| `inf_i4/` | `p4-sim` (**P4 simulado pelo P3**, ponte P4R1 da INV-2) + `i4` (`ao_vivo` da INV-2 `34d436c`, modelo geral, CPU) | `./inf_i4.sh tocar [VIDEO]` (padrão `INV2.mp4` da pasta da SIS-2, só leitura) | `./inf_i4.sh repos` (pytest da INV-2 na imagem: prova o pyarrow) · `./inf_i4.sh testar` (sinais da sessão do teste e contrato pelo `ods_bus` da INV-2) | [`validacao/inf_i4/GUIA-BUILD-INF-I4.md`](../validacao/inf_i4/GUIA-BUILD-INF-I4.md) |
+| `inf_i4/` | `p4-sim` (**P4 simulado pelo P3**, ponte P4R1 da INV-2) + `i4` (`ao_vivo` da INV-2 `d003f95`, modelo geral, CPU) | `./inf_i4.sh tocar [VIDEO]` (padrão `INV2.mp4` da pasta da SIS-2, só leitura) | `./inf_i4.sh repos` (pytest da INV-2 na imagem: prova o pyarrow) · `./inf_i4.sh testar` (sinais da sessão do teste e contrato pelo `ods_bus` da INV-2) | [`validacao/inf_i4/GUIA-BUILD-INF-I4.md`](../validacao/inf_i4/GUIA-BUILD-INF-I4.md) |
 
 Imagem `ods-i4-p3:<ref>`: o `dockerfile.python` da INV-2 com `pip install -r requirements.txt -c <restrições>` (`pyarrow==17.0.0`), sem editar o
-requirements deles. Kafka da nuvem; em `NUVEM` no `ods.sh`, fora da `inf`. Ainda não rodada na placa (02/12/2026).
+requirements deles. Desde 03/12/2026: Kafka **da placa**, base da `a6` (saiu de `NUVEM` no `ods.sh`; fora da `inf`). Ainda não rodada na placa.
 
-## Build a8_min: só a aplicação A8 na Jetson (sobre a inf_a8)
+## Build a6: cadeia do A6 (Libras) inteira na placa (sobre a inf_i4)
 
 | Build | Sobe por padrão | Sob demanda | Testes | Guia |
 |---|---|---|---|---|
-| `a8_min/` | `a8-mysql`, `a8-backend`, `a8-frontend` (A8 `main` `c2fe14c`); a entrada é o I7 da `inf_a8` | `./a8_min.sh decisoes [N]` · `./a8_min.sh log` | `./a8_min.sh testar` (containers, API, Expo, consumidor e grupo no broker, I7 de pé, decisão nova no log) | [`validacao/a8_min/GUIA-BUILD-A8-MIN.md`](../validacao/a8_min/GUIA-BUILD-A8-MIN.md) |
+| `a6/` | `s6` (repositório `s6` `6cac9d6`, Dockerfile da INV-2) + `a6` (A6 `f9bd2d8`, Dockerfile da APL-2, `--no-mock`, porta 8086); a base `inf_i4` (I4 + P4 simulado) sobe antes, se faltar | `./a6.sh tocar [VIDEO]` (pela `inf_i4`) · `./a6.sh traduzir "texto"` · `./a6.sh log [a6\|s6]` | `./a6.sh testar` (A6 → S6 real → A6 com o validador da INV-2; vídeo → I4 → A6; grupos; descartes) | [`validacao/a6/GUIA-BUILD-A6.md`](../validacao/a6/GUIA-BUILD-A6.md) |
 
-Para a demonstração de sexta (01/12/2026): o mínimo que o A8 usa, sem a cadeia da `a8/`. Kafka **da nuvem**, grupo próprio
-`A8-acesso-jetson` (o A8 da nuvem segue recebendo tudo com `A8-acesso`). `./ods.sh trocar a8_min` sobe a `inf_a8` antes e mantém as builds da nuvem e a `inf`.
+Desde 03/12/2026 (decisão do usuário): Kafka **da placa** nas duas builds (o `./a6.sh` recusa subir com brokers diferentes).
+A tela do A6 usa o S6 simulado interno dele (defeito do A6): o S6 real é conferido pelo Kafka (`T-A6M` fica AVISO).
+A `a8_min` (só o A8 sobre a `inf_a8`) foi removida em 03/12/2026.
 
 ## Estrutura comum
 

@@ -1,5 +1,7 @@
 # Relatório de validação do A6 · Libras / acessibilidade
 
+> **Desatualizado desde 03/12/2026:** a build foi refeita (A6 `f9bd2d8`, S6 do repositório `s6`, I4 pela `inf_i4`, Kafka da placa). O roteiro e o resultado esperado atuais estão no [`GUIA-BUILD-A6.md`](GUIA-BUILD-A6.md). Este relatório fica como registro da build de 13/11.
+
 **Situação:** não executado na Jetson. Preencha a coluna "Obtido" com a execução na placa e
 copie as saídas para `evidencias/`.
 

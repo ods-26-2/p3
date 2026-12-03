@@ -1,45 +1,375 @@
 #!/usr/bin/env bash
-# a6.sh — monta e sobe a build do A6 · Libras / acessibilidade (APL-2) na Jetson (P3 / SIS-1).
+# a6.sh — build do A6 · Libras (APL-2) com a cadeia inteira NA PLACA: I4 (inf_i4) -> A6 <-> S6 (P3 / SIS-1).
 #
-#   ./a6.sh                o mesmo que ./a6.sh subir
-#   ./a6.sh subir          confere a placa, baixa o código, constrói o que falta e sobe tudo
-#   ./a6.sh subir --reconstruir   reconstrói todas as imagens, mesmo as que já existem
-#   ./a6.sh amostra        o publicador do I4 manda o sinal I4_AMOSTRA_SINAL (a6.env) para o A6
-#   ./a6.sh status         containers, disco e Kafka da turma
-#   ./a6.sh parar          derruba a build (mantém as trajetórias)
-#   ./a6.sh testar         teste de aceitação → resultados/aceite-a6-*.txt|json
+#   ./a6.sh                  o mesmo que ./a6.sh subir
+#   ./a6.sh subir            sobe a inf_i4 (I4 + P4 simulado) se ela não estiver de pé, confere a placa,
+#                                  baixa o código, constrói o que falta e sobe o S6 e o A6
+#   ./a6.sh subir --reconstruir   reconstrói as imagens do A6 e do S6 (a da inf_i4 não)
+#   ./a6.sh tocar [VIDEO]    toca um vídeo no P4 simulado da inf_i4 (padrão: A6_TESTE_VIDEO); os sinais
+#                                  do I4 aparecem no tradutor e no log do A6
+#   ./a6.sh traduzir "TEXTO" pede ao A6 a tradução português -> Libras (o A6 manda o comando ao S6)
+#   ./a6.sh testar           teste da cadeia (S6 real pelo Kafka, vídeo pelo I4 até o A6, contrato com o
+#                                  validador da INV-2) → resultados/aceite-a6-*.txt
+#   ./a6.sh log [a6|s6]      acompanha o log (Ctrl+C para sair)
+#   ./a6.sh status           containers (A6, S6 e a base inf_i4), memória, disco e Kafka
+#   ./a6.sh parar            derruba o A6 e o S6 (a inf_i4 fica: ../inf_i4/inf_i4.sh parar)
 #
-# Para remover a build da placa: ./limpar.sh (veja ./limpar.sh --help)
+# Kafka: o da turma NA PLACA (KAFKA_BROKER), o mesmo da inf_i4 (a build confere e recusa subir se
+# forem diferentes). Nunca para nem recria o container "kafka". Rodar do /opt/ods/p3-main, só com
+# ./a6.sh (sem ./ods.sh trocar). Tradutor: http://JETSON_IP:A6_PORTA
+# Para remover: ./limpar.sh (veja ./limpar.sh --help). Guia: validacao/a6/GUIA-BUILD-A6.md
 # Variáveis opcionais: MIN_LIVRE_GB (padrão 4), ESPERA_S (padrão 300)
 APP=a6
 SEGREDOS=()
-ETAPAS=("a6 s6 aceite")
-
-checar_entradas() {
-  [[ -f "$SRC_DIR/i4/lexicon/lexicon-$I4_AMOSTRA_SINAL.parquet" ]] || [[ ! -d "$SRC_DIR/i4" ]] \
-    || aviso "não existe lexicon-$I4_AMOSTRA_SINAL.parquet no I4: ./a6.sh amostra vai falhar"
-  return 0
-}
-
-pos_subida() {
-  checar_http "http://127.0.0.1:${A6_PORTA:-8086}/" "tradutor do A6"
-  ok "tradutor do A6: http://$JETSON_IP:${A6_PORTA:-8086}"
-  echo "Para simular um sinal reconhecido pelo I4: ./a6.sh amostra"
-}
-
-testar() {
-  aceite_conferir a6 s6
-  aceite_iniciar
-  etapa "I4: publicando o sinal $I4_AMOSTRA_SINAL"
-  dc --profile i4 run --rm i4-amostra || aviso "o publicador do I4 terminou com erro"
-  aceite_passo amostra
-  aceite_concluir
-}
+ETAPAS=("s6 a6")
+ONESHOT=(kafka-topicos)
 
 # shellcheck source=../comum/lib.sh
 source "$(dirname "$(readlink -f "$0")")/../comum/lib.sh"
 
-case "${1:-}" in
-  amostra) dc --profile i4 run --rm i4-amostra ;;
-  *)       ods_principal "$@" ;;
+BASE=inf_i4
+BASE_DIR="$ODS_DIR_BUILDS/$BASE"
+TOPICOS_RE='^ods\.(s6\.synthesis\.(command|reply)|i4\.(sign|facial_marker))$'
+URL_A6="http://127.0.0.1:${A6_PORTA:-8086}"
+
+# O container do serviço que está RODANDO; se nenhum roda, o mais novo (mesma regra da inf_i4)
+container_de() {   # container_de <projeto> <serviço>
+  local f=(--filter label=com.docker.compose.project="$1" --filter label=com.docker.compose.service="$2")
+  { docker ps -q "${f[@]}"; docker ps -aq "${f[@]}"; } | awk 'NR == 1'
+}
+rodando() { local c; c=$(container_de "$1" "$2"); [[ -n "$c" && "$(docker inspect -f '{{.State.Status}}' "$c")" == running ]]; }
+
+# ---------------------------------------------------------------- base (inf_i4)
+
+# Broker da inf_i4 como o inf_i4.sh o vê (o .env e, se houver, o .local.env daquela pasta)
+broker_da_base() {
+  ( cd "$BASE_DIR" && set -a && source "./$BASE.env" \
+      && { [[ ! -f "$BASE.local.env" ]] || source "./$BASE.local.env"; } && echo "$KAFKA_BROKER" )
+}
+
+checar_broker_base() {
+  local b; b=$(broker_da_base) || erro "não consegui ler $BASE_DIR/$BASE.env"
+  [[ "$b" == "$KAFKA_BROKER" ]] || erro "a $BASE publica em $b e o A6 lê $KAFKA_BROKER: os sinais do I4 não chegariam.
+  Use o mesmo broker nas duas (o padrão das duas é o da placa; veja $BASE.local.env e $APP.local.env)."
+}
+
+base_de_pe() { rodando "ods-$BASE" i4 && rodando "ods-$BASE" p4-sim; }
+
+subir_base() {
+  checar_broker_base
+  if base_de_pe; then ok "$BASE (I4 + P4 simulado) de pé"; return 0; fi
+  etapa "Subindo a base $BASE (I4 ao vivo + P4 simulado tocando o vídeo)"
+  "$BASE_DIR/$BASE.sh" subir || erro "a $BASE não subiu: o A6 ficaria sem o I4 (veja $BASE_DIR/$BASE.sh status)"
+}
+
+checar_entradas() {
+  checar_broker_base
+  base_de_pe || aviso "a $BASE não está de pé: o A6 sobe, mas sem sinais do I4 (./a6.sh subir a sobe antes)"
+  return 0
+}
+
+# ---------------------------------------------------------------- subida
+
+esperar_log() {   # esperar_log <serviço> <regex> <segundos>
+  local c limite=$((SECONDS + $3))
+  c=$(container_de "$PROJETO" "$1"); [[ -n "$c" ]] || return 1
+  until docker logs "$c" 2>&1 | grep -qE "$2"; do
+    [[ "$(docker inspect -f '{{.State.Status}}' "$c")" == running ]] || return 1
+    (( SECONDS < limite )) || return 1
+    sleep 3
+  done
+}
+
+esperar_http() {   # esperar_http <url> <segundos>
+  local limite=$((SECONDS + $2))
+  until [[ "$(curl -s -o /dev/null -m 5 -w '%{http_code}' "$1" || true)" == 200 ]]; do
+    (( SECONDS < limite )) || return 1
+    sleep 3
+  done
+}
+
+estado_a6() { curl -s -m 5 "$URL_A6/api/state" 2>/dev/null; }
+
+# Sinais carregados no léxico do A6 (/api/state). O "kafka_connected" de lá NÃO prova a conexão: o A6 o põe
+# em true ao criar o consumidor, mesmo com o broker fora (visto no notebook em 03/12/2026). A prova é o grupo
+# A6-libras-correcao com membro no broker (membros_do_grupo).
+lexico_do_a6() {
+  estado_a6 | python3 -c 'import json,sys
+try: print(int(json.load(sys.stdin).get("lexicon_count") or 0))
+except Exception: print(0)' 2>/dev/null || echo 0
+}
+
+pos_subida() {
+  etapa "A6 e S6"
+  if esperar_log s6 'S6 ouvindo' 120; then ok "S6 ouvindo ods.s6.synthesis.command (léxico $S6_LEXICON_VERSION, grupo $S6_GROUP_ID)"
+  else aviso "o S6 ainda não está ouvindo: ./a6.sh log s6"; fi
+  if esperar_http "$URL_A6/" 120; then ok "tradutor do A6: http://$JETSON_IP:${A6_PORTA:-8086}"
+  else aviso "o A6 ainda não respondeu em $URL_A6: ./a6.sh log a6"; fi
+  local n=0 limite=$((SECONDS + 60))
+  until (( n > 0 )); do
+    n=$(membros_do_grupo A6-libras-correcao)
+    (( n > 0 || SECONDS >= limite )) && break
+    sleep 5
+  done
+  if (( n > 0 )); then ok "A6 consumindo no Kafka $KAFKA_BROKER (grupo A6-libras-correcao)"
+  else aviso "o grupo A6-libras-correcao não tem consumidor em $KAFKA_BROKER: ./a6.sh log a6"; fi
+  echo "  sinais do I4: ./a6.sh tocar · tradução: ./a6.sh traduzir \"texto\" · teste: ./a6.sh testar"
+  echo "  Atenção: a tela do A6 mostra a trajetória do S6 simulado interno dele (defeito do A6, ver o compose)."
+  return 0
+}
+
+# ---------------------------------------------------------------- uso
+
+tocar() { "$BASE_DIR/$BASE.sh" tocar "${1:-$A6_TESTE_VIDEO}"; }
+
+# POST /api/translate; grava a resposta do A6 em $2 (ou só mostra)
+pedir_traducao() {   # pedir_traducao <texto> [arquivo]
+  local corpo saida=${2:-$(mktemp)}
+  corpo=$(python3 -c 'import json,sys; print(json.dumps({"text": sys.argv[1], "speed_factor": 1.0}))' "$1")
+  curl -s -m 120 -H 'Content-Type: application/json' -d "$corpo" "$URL_A6/api/translate" > "$saida" || return 1
+  python3 - "$saida" <<'EOF'
+import json, sys
+try:
+    r = json.load(open(sys.argv[1]))
+except Exception:
+    print("RESPOSTA_INVALIDA"); sys.exit(0)
+cmd = r.get("s6_command_envelope") or {}
+p = cmd.get("payload") or {}
+rp = r.get("s6_reply_payload") or {}
+print("MID", cmd.get("message_id", "-"))
+print("GLOSAS", " ".join(p.get("glosses") or []) or "-")
+print("TELA", rp.get("status", "-"), rp.get("trajectory_ref") or "-")
+EOF
+}
+
+traduzir() {
+  [[ -n "${1:-}" ]] || erro "uso: ./a6.sh traduzir \"texto em português\""
+  rodando "$PROJETO" a6 || erro "o A6 não está rodando (./a6.sh subir)"
+  local r mid
+  r=$(pedir_traducao "$1") || erro "o A6 não respondeu em $URL_A6/api/translate"
+  echo "$r" | sed 's/^/  /'
+  mid=$(awk '$1 == "MID" { print $2 }' <<<"$r")
+  sleep 5
+  echo "Resposta do S6 REAL (log do A6; a tela mostra a do simulado interno):"
+  docker logs --since 1m "$(container_de "$PROJETO" a6)" 2>&1 | grep -A1 'S6 -> A6: REPLY' | grep 'Status:' | tail -1 \
+    | sed 's/^/  /' || echo "  nenhuma ainda (./a6.sh log a6; comando $mid)"
+}
+
+# ---------------------------------------------------------------- Kafka
+
+kafka() { docker run --rm -i "$KAFKA_IMG" "$@"; }
+
+offsets_brutos() {
+  kafka kafka-get-offsets --bootstrap-server "$KAFKA_BROKER" --topic "$TOPICOS_RE" 2>/dev/null \
+    | awk -F: 'NF >= 3' | sort
+}
+somar() { awk -F: '{ s[$1] += $NF } END { for (t in s) print t, s[t] }' "$1" | sort; }
+
+delta() {   # delta <tópico> <antes> <depois>
+  local a d
+  a=$(somar "$2" | awk -v t="$1" '$1 == t { print $2 }')
+  d=$(somar "$3" | awk -v t="$1" '$1 == t { print $2 }')
+  echo $(( ${d:-0} - ${a:-0} ))
+}
+
+ler_novas() {   # ler_novas <tópico> <antes> <depois> <arquivo> (no máximo 200 por partição)
+  local topico=$1 antes=$2 depois=$3 arq=$4 part ini fim n
+  : > "$arq"
+  while IFS=: read -r _ part ini; do
+    fim=$(awk -F: -v t="$topico" -v p="$part" '$1 == t && $2 == p { print $3 }' "$depois")
+    n=$(( ${fim:-0} - ini ))
+    (( n > 0 )) || continue
+    (( n > 200 )) && n=200
+    kafka kafka-console-consumer --bootstrap-server "$KAFKA_BROKER" --topic "$topico" \
+      --partition "$part" --offset "$ini" --max-messages "$n" --timeout-ms 20000 >> "$arq" 2>/dev/null || true
+  done < <(awk -F: -v t="$topico" '$1 == t' "$antes")
+}
+
+# Grupo com consumidor ativo no broker? (imprime o número de membros)
+membros_do_grupo() {
+  kafka kafka-consumer-groups --bootstrap-server "$KAFKA_BROKER" --describe --group "$1" --members 2>/dev/null \
+    | awk 'NR > 1 && $1 == "'"$1"'" { n++ } END { print n + 0 }'
+}
+
+# ---------------------------------------------------------------- teste
+
+declare -a RES=()
+registrar() { RES+=("$1|$2|$3|$4"); }
+
+testar() {
+  etapa "Conferindo"
+  aceite_conferir a6 s6
+  checar_broker_base
+  base_de_pe || erro "a $BASE (I4 + P4 simulado) não está de pé: ./a6.sh subir"
+  local c6 cs ci cp
+  c6=$(container_de "$PROJETO" a6); cs=$(container_de "$PROJETO" s6)
+  ci=$(container_de "ods-$BASE" i4); cp=$(container_de "ods-$BASE" p4-sim)
+  esperar_log s6 'S6 ouvindo' 60 || erro "o S6 não está ouvindo (./a6.sh log s6)"
+  esperar_http "$URL_A6/" 60 || erro "o A6 não responde em $URL_A6"
+  docker logs "$ci" 2>&1 | grep -q 'Aguardando frames' || erro "o I4 da $BASE ainda não lê o P4 simulado ($BASE_DIR/$BASE.sh log)"
+  ok "A6, S6 e I4 prontos"
+
+  local ts; ts=$(date +%Y%m%d-%H%M%S)
+  local rel="resultados/aceite-a6-$ts.txt" pasta="resultados/aceite-a6-$ts"
+  mkdir -p "$pasta"
+  local r6a rsa t0 ram_antes
+  r6a=$(docker inspect -f '{{.RestartCount}}' "$c6"); rsa=$(docker inspect -f '{{.RestartCount}}' "$cs")
+  ram_antes=$(awk '/^MemAvailable/ {print int($2/1024)}' /proc/meminfo)
+  t0=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  offsets_brutos > "$pasta/offsets-0.txt"
+  [[ -s "$pasta/offsets-0.txt" ]] || erro "não consegui contar as mensagens em $KAFKA_BROKER"
+
+  # ---- 1. português -> Libras: A6 -> S6 real -> A6
+  etapa "Pedindo ao A6: \"$A6_TESTE_TEXTO\""
+  local trad mid glosas tela_ref limite
+  trad=$(pedir_traducao "$A6_TESTE_TEXTO" "$pasta/traducao.json") || trad="RESPOSTA_INVALIDA"
+  mid=$(awk '$1 == "MID" { print $2 }' <<<"$trad"); glosas=$(sed -n 's/^GLOSAS //p' <<<"$trad")
+  tela_ref=$(awk '$1 == "TELA" { print $3 }' <<<"$trad")
+  echo "  comando ${mid:-?} · glosas: ${glosas:-?}"
+  limite=$((SECONDS + A6_TESTE_S6_S))
+  until docker logs --since "$t0" "$c6" 2>&1 | grep -q 'S6 -> A6: REPLY DE SÍNTESE'; do
+    (( SECONDS < limite )) || break
+    sleep 2
+  done
+  sleep 3
+  offsets_brutos > "$pasta/offsets-1.txt"
+  ler_novas ods.s6.synthesis.command "$pasta/offsets-0.txt" "$pasta/offsets-1.txt" "$pasta/s6.command.jsonl"
+  ler_novas ods.s6.synthesis.reply "$pasta/offsets-0.txt" "$pasta/offsets-1.txt" "$pasta/s6.reply.jsonl"
+  local saida_c
+  saida_c=$(docker run --rm --network none --entrypoint python -e PYTHONPATH=/app \
+    -v "$ODS_DIR_APP/contrato:/p3/contrato:ro" -v "$ODS_DIR_APP/$pasta:/p3/msgs:ro" \
+    "ods-s6:$S6_REF" -u /p3/contrato/validar_s6.py /p3/msgs/s6.command.jsonl /p3/msgs/s6.reply.jsonl "${mid:--}" 2>&1) || true
+  echo "$saida_c" > "$pasta/contrato-s6.txt"
+  local ca cv cprod cerr ra rv rprod rstat rref rfr runk rerr
+  read -r _ ca cv cprod cerr <<<"$(grep '^COMANDO ' <<<"$saida_c" || echo "COMANDO 0 0 - validador_não_rodou")"
+  read -r _ ra rv rprod rstat rref rfr runk rerr <<<"$(grep '^RESPOSTA ' <<<"$saida_c" || echo "RESPOSTA 0 0 - - - - - validador_não_rodou")"
+
+  # ---- 2. vídeo -> I4 -> A6
+  etapa "Tocando $A6_TESTE_VIDEO no P4 simulado da $BASE"
+  local t1 tocou=0
+  t1=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  tocar "$A6_TESTE_VIDEO" || erro "não consegui pedir o vídeo ao P4 simulado"
+  etapa "Esperando o vídeo terminar (no ritmo dele) e mais ${A6_TESTE_FOLGA_S}s"
+  limite=$((SECONDS + 900))
+  while (( SECONDS < limite )); do
+    docker logs --since "$t1" "$cp" 2>&1 | grep -q "^\[P4-sim\] fim de $A6_TESTE_VIDEO" && { tocou=1; break; }
+    sleep 5
+  done
+  sleep "$A6_TESTE_FOLGA_S"
+  offsets_brutos > "$pasta/offsets-2.txt"
+  docker logs --since "$t0" "$c6" > "$pasta/a6.log" 2>&1 || true
+  docker logs --since "$t0" "$cs" > "$pasta/s6.log" 2>&1 || true
+  docker logs --since "$t1" "$ci" > "$pasta/i4.log" 2>&1 || true
+  docker logs --since "$t1" "$cp" > "$pasta/p4-sim.log" 2>&1 || true
+  local d_sinal d_marc no_a6 descart qwen_ok qwen_err
+  d_sinal=$(delta ods.i4.sign "$pasta/offsets-1.txt" "$pasta/offsets-2.txt")
+  d_marc=$(delta ods.i4.facial_marker "$pasta/offsets-1.txt" "$pasta/offsets-2.txt")
+  no_a6=$(docker logs --since "$t1" "$c6" 2>&1 | grep -c 'I4 -> A6: SINAL EM TEMPO REAL' || true)
+  descart=$(grep -c 'mensagem descartada' "$pasta/a6.log" || true)
+  qwen_ok=$(grep -c '^\[QWEN3\] Frase em português' "$pasta/a6.log" || true)
+  qwen_err=$(grep -m1 '^\[QWEN3\] Erro' "$pasta/a6.log" | cut -c1-140 || true)
+
+  # ---- 3. estado no fim
+  local e6 es r6d rsd ga gs ram_depois codigo_web lex
+  e6=$(docker inspect -f '{{.State.Status}}' "$c6"); es=$(docker inspect -f '{{.State.Status}}' "$cs")
+  r6d=$(docker inspect -f '{{.RestartCount}}' "$c6"); rsd=$(docker inspect -f '{{.RestartCount}}' "$cs")
+  ga=$(membros_do_grupo A6-libras-correcao); gs=$(membros_do_grupo "$S6_GROUP_ID")
+  codigo_web=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "$URL_A6/" || true)
+  lex=$(lexico_do_a6)
+  ram_depois=$(awk '/^MemAvailable/ {print int($2/1024)}' /proc/meminfo)
+
+  # ---- avaliação
+  if [[ "$e6" == running && "$es" == running ]] && (( r6d == r6a && rsd == rsa )); then
+    registrar T-A6C PASSOU "A6 e S6 contínuos, sem reinício" "running; RestartCount a6 $r6a, s6 $rsa"
+  else registrar T-A6C FALHOU "A6 e S6 contínuos, sem reinício" "a6 $e6 ($r6a → $r6d), s6 $es ($rsa → $rsd)"; fi
+  if [[ "$codigo_web" == 200 ]] && (( lex > 0 )); then registrar T-A6W PASSOU "tradutor no ar, léxico carregado" "HTTP 200 em :${A6_PORTA:-8086}; $lex sinais no léxico"
+  else registrar T-A6W FALHOU "tradutor no ar, léxico carregado" "HTTP $codigo_web; $lex sinais no léxico"; fi
+  if (( ga > 0 && gs > 0 )); then registrar T-GRP PASSOU "consumidores do A6 e do S6 no broker" "A6-libras-correcao $ga, $S6_GROUP_ID $gs membro(s)"
+  else registrar T-GRP FALHOU "consumidores do A6 e do S6 no broker" "A6-libras-correcao $ga, $S6_GROUP_ID $gs membro(s)"; fi
+  if (( ca == 1 && cv == 1 )); then registrar T-A6S PASSOU "A6 publicou o comando ao S6" "$mid · glosas $glosas · producer $cprod"
+  elif (( ca == 1 )); then registrar T-A6S FALHOU "A6 publicou o comando ao S6" "comando fora do contrato da INV-2: $cerr"
+  else registrar T-A6S FALHOU "A6 publicou o comando ao S6" "${mid:-sem resposta do A6} · $cerr"; fi
+  if (( ra == 1 && rv == 1 )) && [[ "$rprod" == S6 && "$rstat" == OK ]]; then
+    registrar T-S6 PASSOU "S6 real respondeu (correlation_id, contrato)" "$rref · $rfr quadros · desconhecidas: $runk"
+  elif (( ra == 1 )); then registrar T-S6 FALHOU "S6 real respondeu (correlation_id, contrato)" "producer $rprod, status $rstat, válida $rv: $rerr"
+  else registrar T-S6 FALHOU "S6 real respondeu (correlation_id, contrato)" "$rerr (./a6.sh log s6)"; fi
+  if [[ -n "$rref" && "$rref" != - ]] && grep -qF "Trajetória: $rref" "$pasta/a6.log"; then
+    registrar T-A6R PASSOU "A6 consumiu a resposta do S6 real" "log do A6: Trajetória: $rref"
+  elif [[ -z "$rref" || "$rref" == - ]]; then registrar T-A6R FALHOU "A6 consumiu a resposta do S6 real" "sem resposta do S6 para conferir"
+  else registrar T-A6R FALHOU "A6 consumiu a resposta do S6 real" "sem 'Trajetória: $rref' no log do A6"; fi
+  if [[ -n "$rref" && "$rref" != - && "$tela_ref" == "$rref" ]]; then
+    registrar T-A6M PASSOU "a tela mostra a trajetória do S6 real" "$tela_ref"
+  else registrar T-A6M AVISO "a tela mostra a trajetória do S6 real" "a tela usou o S6 SIMULADO do A6 (${tela_ref:-?}); real: ${rref:-?} (defeito do A6)"; fi
+  if (( tocou )); then registrar T-P4S PASSOU "P4 simulado tocou o vídeo" "$(grep -m1 '^\[P4-sim\] fim de ' "$pasta/p4-sim.log" | cut -c1-100)"
+  else registrar T-P4S FALHOU "P4 simulado tocou o vídeo" "sem 'fim de $A6_TESTE_VIDEO' no log do p4-sim em 15 min"; fi
+  if (( d_sinal > 0 )); then registrar T-I4 PASSOU "I4 publicou sinais do vídeo" "$d_sinal ods.i4.sign, $d_marc ods.i4.facial_marker"
+  else registrar T-I4 FALHOU "I4 publicou sinais do vídeo" "nenhum ods.i4.sign novo ($BASE_DIR/$BASE.sh sinais)"; fi
+  if (( no_a6 > 0 )); then registrar T-A6I PASSOU "A6 recebeu os sinais do I4" "$no_a6 sinal(is) no log do A6"
+  else registrar T-A6I FALHOU "A6 recebeu os sinais do I4" "nenhum 'I4 -> A6' no log do A6 ($d_sinal publicados)"; fi
+  if (( descart == 0 )); then registrar T-A6D PASSOU "A6 não descartou mensagens" "0 'mensagem descartada'"
+  else registrar T-A6D FALHOU "A6 não descartou mensagens" "$descart; 1ª: $(grep -m1 'mensagem descartada' "$pasta/a6.log" | cut -c1-120)"; fi
+  if (( qwen_ok > 0 )); then registrar T-QW PASSOU "frase em português (API Qwen3)" "$qwen_ok frase(s)"
+  elif [[ -n "$qwen_err" ]]; then registrar T-QW AVISO "frase em português (API Qwen3)" "$qwen_err"
+  else registrar T-QW AVISO "frase em português (API Qwen3)" "nenhuma frase fechada no teste"; fi
+
+  # ---- relatório
+  local pa=0 f=0 a=0 linha
+  for linha in "${RES[@]}"; do
+    case "$(cut -d'|' -f2 <<<"$linha")" in PASSOU) pa=$((pa+1)) ;; FALHOU) f=$((f+1)) ;; *) a=$((a+1)) ;; esac
+  done
+  {
+    echo "Teste de aceitação da build a6 — $(date '+%Y-%m-%d %H:%M:%S') — $(uname -n)"
+    echo "Kafka: $KAFKA_BROKER · A6 ${A6_REF:0:7}, S6 ${S6_REF:0:7}, I4 $(cd "$BASE_DIR" && sed -n 's/^I4_REF=\(.......\).*/\1/p' "$BASE.env") ($BASE) · texto \"$A6_TESTE_TEXTO\" · vídeo $A6_TESTE_VIDEO · desde $t0"
+    echo "Memória disponível: $ram_antes MB → $ram_depois MB"
+    echo
+    for linha in "${RES[@]}"; do
+      IFS='|' read -r id r oque det <<<"$linha"
+      printf '%-6s %-7s %-46s %s\n' "$id" "$r" "$oque" "$det"
+    done
+    echo
+    echo "Sinais que o A6 recebeu do I4 (o texto depende do modelo geral do I4, que acerta pouco ao vivo):"
+    grep -E "Glosa recebida|FIM DE FRASE|Sinais recebidos na ordem" "$pasta/a6.log" | head -20 | sed 's/^.*a6\.libras\.kafka: */  /'
+    grep -A1 '^\[QWEN3\] Frase em português' "$pasta/a6.log" | grep -v '^\[QWEN3\]\|^--' | head -5 | sed 's/^/  frase: /'
+    echo
+    echo "Mensagens por tópico, todas as origens (antes → depois):"
+    join -a1 -a2 -e 0 -o 0,1.2,2.2 <(somar "$pasta/offsets-0.txt") <(somar "$pasta/offsets-2.txt") \
+      | awk '{ printf "  %-28s %8s → %8s\n", $1, $2, $3 }'
+    echo
+    echo "Resumo: PASSOU $pa, FALHOU $f, AVISO $a"
+  } | tee "$rel"
+  echo
+  echo "Relatório: $ODS_DIR_APP/$rel (mensagens e logs em $pasta/)"
+  (( f == 0 ))
+}
+
+# ---------------------------------------------------------------- estado
+
+status() {
+  dc ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'
+  echo
+  local c
+  for c in "$PROJETO a6" "$PROJETO s6" "ods-$BASE i4" "ods-$BASE p4-sim"; do
+    read -r p s <<<"$c"; c=$(container_de "$p" "$s")
+    if [[ -n "$c" ]]; then echo "$s ($p): $(docker inspect -f '{{.State.Status}}, {{.RestartCount}} reinícios' "$c")"
+    else echo "$s ($p): ausente"; fi
+  done
+  echo "Consumidores no broker: A6-libras-correcao $(membros_do_grupo A6-libras-correcao), $S6_GROUP_ID $(membros_do_grupo "$S6_GROUP_ID") · tradutor http://$JETSON_IP:${A6_PORTA:-8086}"
+  echo "Memória disponível: $(awk '/^MemAvailable/ {print int($2/1024)}' /proc/meminfo) MB"
+  echo; df -h /; echo
+  docker ps -a --filter name="^${KAFKA_CONTAINER:-kafka}\$" --format 'Kafka da turma na placa: {{.Status}}'
+  echo "Kafka da build: $KAFKA_BROKER ($([[ -f a6.local.env ]] && echo 'do a6.local.env' || echo 'do a6.env')); $BASE: $(broker_da_base 2>/dev/null || echo '?')"
+  local rel
+  # shellcheck disable=SC2012
+  rel=$(ls -t resultados/aceite-a6-*.txt 2>/dev/null | head -1 || true)
+  [[ -n "$rel" ]] && { echo; echo "Último teste ($rel):"; grep '^Resumo' "$rel"; }
+  return 0
+}
+
+case "${1:-subir}" in
+  subir)    subir_base; ods_principal subir "${2:-}" ;;
+  tocar)    shift; tocar "$@" ;;
+  traduzir) shift; traduzir "$*" ;;
+  log)      shift; dc logs -f --tail 50 "${1:-a6}" ;;
+  parar)    ods_principal parar; echo "A $BASE (I4 + P4 simulado) continua de pé: $BASE_DIR/$BASE.sh parar" ;;
+  *)        ods_principal "$@" ;;
 esac

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# inf_i4.sh — build "inf_i4": I4 (Libras ao vivo) lendo um vídeo pelo P4 simulado, Kafka da nuvem (P3 / SIS-1).
+# inf_i4.sh — build "inf_i4": I4 (Libras ao vivo) lendo um vídeo pelo P4 simulado, Kafka da placa, base da builds/a6 (P3 / SIS-1).
 #
 #   ./inf_i4.sh              o mesmo que ./inf_i4.sh subir
 #   ./inf_i4.sh subir        confere a placa e o vídeo, baixa o código, constrói a imagem (pyarrow fixado
@@ -18,7 +18,7 @@
 #   ./inf_i4.sh status       containers, versões, memória, disco e Kafka
 #   ./inf_i4.sh parar        derruba a build (volumes mantidos)
 #
-# Kafka: o da nuvem (KAFKA_BROKER do .env; o da placa só por inf_i4.local.env). O container "kafka" da
+# Kafka: o da PLACA (KAFKA_BROKER do .env, o mesmo da builds/a6; o da nuvem só por inf_i4.local.env). O container "kafka" da
 # placa tem de continuar rodando: a build confere e avisa, e nunca o para. A pasta de vídeos da SIS-2 é
 # montada só para leitura. Rodar do /opt/ods/p3-main, só com ./inf_i4.sh (sem ./ods.sh trocar).
 # Depois da primeira construção (imagem grande), rode "sudo fstrim -v /" (lição do CLAUDE.md §6).
