@@ -1,0 +1,22 @@
+# Transcrito do terminal da placa (ods-pc, /opt/ods/p3-main em d3e0457), 03/12/2026 18:29.
+# 2ª execução: com a cauda de quadros pretos do P4 simulado (1c5f2c5) e o grep sem SIGPIPE (60e6d82).
+# O "./a6.sh repos" encadeado com && não rodou (o testar saiu com falha).
+
+Teste de aceitação da build a6 — 2026-12-03 18:29:30 — ods-pc
+Kafka: 172.18.4.56:9093 · A6 f9bd2d8, S6 6cac9d6, I4 d003f95 (inf_i4) · texto "o aluno foi ao banco" · vídeo INV2.mp4 · desde 2026-12-03T21:28:17Z
+Memória disponível: 3251 MB → 3266 MB
+
+T-A6C  PASSOU  A6 e S6 contínuos, sem reinício              running; RestartCount a6 0, s6 0
+T-A6W  PASSOU  tradutor no ar, léxico carregado              HTTP 200 em :8086; 100 sinais no léxico
+T-GRP  PASSOU  consumidores do A6 e do S6 no broker           A6-libras-correcao 1, S6-synthesis-jetson 1 membro(s)
+T-A6S  PASSOU  A6 publicou o comando ao S6                    71a0e641-b85f-48d6-acd6-5d6fbbf65e4a · glosas ALUNO BANCO · producer A6
+T-S6   PASSOU  S6 real respondeu (correlation_id, contrato)   s6://trajectories/0083409f4d13.json · 257 quadros · desconhecidas: -
+T-A6R  PASSOU  A6 consumiu a resposta do S6 real              log do A6: Trajetória: s6://trajectories/0083409f4d13.json
+T-A6M  AVISO   a tela mostra a trajetória do S6 real         a tela usou o S6 SIMULADO do A6 (s6://trajectories/traj_08b4b6af8e.json); real: s6://trajectories/0083409f4d13.json (defeito do A6)
+T-P4S  PASSOU  P4 simulado tocou o vídeo                     [P4-sim] fim de INV2.mp4: 195 quadros publicados (104 do vídeo + 91 pretos de cauda; sessão 3ee5f4
+T-I4   PASSOU  I4 publicou sinais do vídeo                   1 ods.i4.sign, 0 ods.i4.facial_marker
+T-A6I  FALHOU  A6 recebeu os sinais do I4                     nenhum 'I4 -> A6' no log do A6 (1 publicados)
+T-A6D  PASSOU  A6 não descartou mensagens                    0 'mensagem descartada'
+T-QW   AVISO   frase em português (API Qwen3)                nenhuma frase fechada no teste
+
+Sinais que o A6 recebeu do I4 (o texto depende do modelo geral do I4, que acerta pouco ao vivo):

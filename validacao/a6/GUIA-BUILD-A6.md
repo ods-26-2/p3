@@ -108,6 +108,16 @@ O texto dos sinais não é conferido: a INV-2 diz que o modelo geral acerta pouc
   depois do vídeo, na mesma sessão (câmera ligada sem ninguém); o I4 perde a pessoa e fecha o sinal no último quadro
   real. Ainda não rodada na placa: atualizar o clone, `../inf_i4/inf_i4.sh parar && ./a6.sh` (recria o p4-sim) e
   `./a6.sh testar`.
+- **03/12/2026, 2ª execução** (com a cauda, `d3e0457`): **PASSOU 9, FALHOU 1, AVISO 2**
+  ([`evidencias/aceite-a6-20261203-1829-terminal.txt`](evidencias/aceite-a6-20261203-1829-terminal.txt)). **A cauda
+  funcionou:** 104 quadros do vídeo + 91 pretos, e o I4 publicou 1 `ods.i4.sign` (T-I4 PASSOU). **T-A6I falhou:**
+  nenhum "I4 -> A6" no log do A6. Causa provável (código do A6): o `evaluate_incoming_i4_sign` chama a API Qwen3
+  **antes** de registrar o sinal, dentro do laço do consumidor (`QWEN3_TIMEOUT` 60 s por tentativa, mais novas
+  tentativas em 429/503), e o teste só esperava 30 s depois do vídeo; a T-QW também não viu nenhuma frase.
+  **Correção no teste:** com sinais publicados, ele espera o "I4 -> A6" por até `A6_TESTE_A6I_S` (180 s) e, se
+  faltar, diz se o A6 ainda esperava a Qwen3 (nenhuma linha `[QWEN3]`). Simulado com `docker` falso: o registro
+  atrasado passa; sem registro, falha com o motivo. Para conferir na placa:
+  `docker logs --since 30m ods-a6-a6-1 2>&1 | grep -E "I4 -> A6|QWEN3"`.
 
 ## Limitações (defeitos das equipes; sem contorno sem editar o código)
 

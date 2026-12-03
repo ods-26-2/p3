@@ -260,14 +260,27 @@ testar() {
   done
   sleep "$A6_TESTE_FOLGA_S"
   offsets_brutos > "$pasta/offsets-2.txt"
+  local d_sinal d_marc no_a6 descart qwen_ok qwen_err qwen_t1
+  d_sinal=$(delta ods.i4.sign "$pasta/offsets-1.txt" "$pasta/offsets-2.txt")
+  d_marc=$(delta ods.i4.facial_marker "$pasta/offsets-1.txt" "$pasta/offsets-2.txt")
+  # O A6 chama a API Qwen3 ANTES de registrar cada sinal do I4 (evaluate_incoming_i4_sign, dentro do
+  # laço do consumidor; QWEN3_TIMEOUT 60 s por tentativa, mais novas tentativas em 429/503): espera
+  # o "I4 -> A6" aparecer por até A6_TESTE_A6I_S.
+  no_a6=0
+  if (( d_sinal > 0 )); then
+    limite=$((SECONDS + ${A6_TESTE_A6I_S:-180}))
+    while :; do
+      no_a6=$(docker logs --since "$t1" "$c6" 2>&1 | grep -c 'I4 -> A6: SINAL EM TEMPO REAL' || true)
+      (( no_a6 >= d_sinal || SECONDS >= limite )) && break
+      (( no_a6 > 0 )) || echo "  $d_sinal sinal(is) publicados pelo I4; o A6 ainda não os registrou (espera a API Qwen3?)…"
+      sleep 10
+    done
+  fi
   docker logs --since "$t0" "$c6" > "$pasta/a6.log" 2>&1 || true
   docker logs --since "$t0" "$cs" > "$pasta/s6.log" 2>&1 || true
   docker logs --since "$t1" "$ci" > "$pasta/i4.log" 2>&1 || true
   docker logs --since "$t1" "$cp" > "$pasta/p4-sim.log" 2>&1 || true
-  local d_sinal d_marc no_a6 descart qwen_ok qwen_err
-  d_sinal=$(delta ods.i4.sign "$pasta/offsets-1.txt" "$pasta/offsets-2.txt")
-  d_marc=$(delta ods.i4.facial_marker "$pasta/offsets-1.txt" "$pasta/offsets-2.txt")
-  no_a6=$(docker logs --since "$t1" "$c6" 2>&1 | grep -c 'I4 -> A6: SINAL EM TEMPO REAL' || true)
+  qwen_t1=$(docker logs --since "$t1" "$c6" 2>&1 | grep -c '^\[QWEN3\]' || true)
   descart=$(grep -c 'mensagem descartada' "$pasta/a6.log" || true)
   qwen_ok=$(grep -c '^\[QWEN3\] Frase em português' "$pasta/a6.log" || true)
   qwen_err=$(grep -m1 '^\[QWEN3\] Erro' "$pasta/a6.log" | cut -c1-140 || true)
@@ -308,7 +321,9 @@ testar() {
   if (( d_sinal > 0 )); then registrar T-I4 PASSOU "I4 publicou sinais do vídeo" "$d_sinal ods.i4.sign, $d_marc ods.i4.facial_marker"
   else registrar T-I4 FALHOU "I4 publicou sinais do vídeo" "nenhum ods.i4.sign novo ($BASE_DIR/$BASE.sh sinais)"; fi
   if (( no_a6 > 0 )); then registrar T-A6I PASSOU "A6 recebeu os sinais do I4" "$no_a6 sinal(is) no log do A6"
-  else registrar T-A6I FALHOU "A6 recebeu os sinais do I4" "nenhum 'I4 -> A6' no log do A6 ($d_sinal publicados)"; fi
+  elif (( d_sinal > 0 && qwen_t1 == 0 )); then
+    registrar T-A6I FALHOU "A6 recebeu os sinais do I4" "nenhum 'I4 -> A6' em ${A6_TESTE_A6I_S:-180}s ($d_sinal publicados) e nenhuma linha [QWEN3]: o A6 ainda esperava a API Qwen3 (chamada antes do registro do sinal)"
+  else registrar T-A6I FALHOU "A6 recebeu os sinais do I4" "nenhum 'I4 -> A6' no log do A6 ($d_sinal publicados; $qwen_t1 linha(s) [QWEN3])"; fi
   if (( descart == 0 )); then registrar T-A6D PASSOU "A6 não descartou mensagens" "0 'mensagem descartada'"
   else registrar T-A6D FALHOU "A6 não descartou mensagens" "$descart; 1ª: $(grep -m1 'mensagem descartada' "$pasta/a6.log" | cut -c1-120)"; fi
   if (( qwen_ok > 0 )); then registrar T-QW PASSOU "frase em português (API Qwen3)" "$qwen_ok frase(s)"

@@ -783,3 +783,10 @@
 - inf_i4 repos: tirado o `--network none` (pip precisa de rede) e `--ignore-glob tests/test_s6_*` (erro de coleta interrompia tudo).
 - Resultado (notebook): R-S6 10 passed / 1 failed (isinstance: s6.schema × schema); simulação com docker falso: PASSOU/FALHOU/uso.
 - Próximo: commit; na placa `./a6.sh testar` e `./a6.sh repos`.
+
+### 2026-12-03 19:50 — 2º a6 testar: cauda ok, T-A6I falhou (Qwen3 antes do log)
+- Placa (d3e0457): 9/1/2. P4-sim 104+91 quadros; I4 publicou 1 ods.i4.sign (T-I4 PASSOU). T-A6I FALHOU: nenhum "I4 -> A6".
+- Causa provável (código A6): evaluate_incoming_i4_sign chama a Qwen3 (QWEN3_TIMEOUT 60 s, retries em 429/503) ANTES do log "I4 -> A6", no laço do consumidor; teste esperava só 30 s. T-QW sem frase.
+- Feito: a6.sh espera "I4 -> A6" até A6_TESTE_A6I_S (180, novo no a6.env); falha explica se não houve linha [QWEN3]. Simulado: atraso → PASSOU 11/0/1; sem registro → FALHOU com motivo.
+- Evidência: validacao/a6/evidencias/aceite-a6-20261203-1829-terminal.txt. Guia e CLAUDE.md atualizados.
+- Próximo: commit (pedir), placa `./a6.sh testar; ./a6.sh repos` e `docker logs --since 30m ods-a6-a6-1 2>&1 | grep -E "I4 -> A6|QWEN3"`.
