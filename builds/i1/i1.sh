@@ -29,7 +29,7 @@ source "$(dirname "$(readlink -f "$0")")/../comum/lib.sh"
 # ---------------------------------------------------------------- conferências
 
 checar_gpu() {
-  docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q '"nvidia"' \
+  docker info --format '{{json .Runtimes}}' 2>/dev/null | grep '"nvidia"' >/dev/null \
     || erro "o Docker desta placa não tem o runtime nvidia; o I1 (TensorRT) não sobe sem ele.
   Confira com: docker info | grep -i runtime"
   ok "Docker com runtime nvidia (GPU para o I1)"
@@ -132,7 +132,7 @@ pos_subida() {
   etapa "Orquestrador"
   local limite=$((SECONDS + 60)) c
   c=$(container_i1)
-  until docker logs "$c" 2>&1 | grep -q 'Aguardando comandos'; do
+  until docker logs "$c" 2>&1 | grep 'Aguardando comandos' >/dev/null; do
     # De pé há mais de 2 min: a linha de partida pode já ter saído do log (rotação de 10 MB × 3)
     local ha; ha=$(rodando_ha "$c" || echo 0)
     (( ha > 120 )) && break
@@ -191,7 +191,7 @@ testar() {
 
   etapa "Pedidos ao I1 (carga de cada pacote, fila, STOP, TTL, HEARTBEAT)"
   local limite=$((SECONDS + 1800))
-  until dc --profile aceite logs aceite 2>/dev/null | grep -q PEDE_LOG; do
+  until dc --profile aceite logs aceite 2>/dev/null | grep PEDE_LOG >/dev/null; do
     [[ "$(dc --profile aceite ps -a --format '{{.State}}' aceite)" == running ]] || break
     (( SECONDS < limite )) || erro "o teste não pediu o log em 30 minutos"
     sleep 3

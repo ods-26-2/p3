@@ -58,7 +58,7 @@ sudo fstrim -v /                      # depois da 1ª construção (CLAUDE.md §
 
 | Item | Esperado | O que confere |
 |---|---|---|
-| `repos` | Todos os testes passando, com `pyarrow 17.0.0` e `numpy 1.x` na linha de versões | Na Jetson em 24/11 eram 74/77: os 3 de parquet falhavam com o pyarrow novo |
+| `repos` | Todos os testes passando (os `tests/test_s6_*.py` ficam fora: importam o pacote `s6`, que não existe no `i4`, e a falha de importação interromperia a suíte; rodam contra o `s6` no `../a6/a6.sh repos s6`), com `pyarrow 17.0.0` e `numpy 1.x` na linha de versões | Na Jetson em 24/11 eram 74/77: os 3 de parquet falhavam com o pyarrow novo |
 | T-I4C | PASSOU | `i4` e `p4-sim` em `running`, sem reinício |
 | T-P4S | PASSOU | O P4 simulado tocou o vídeo até o fim |
 | T-I4V | PASSOU | O I4 fechou sinais (`[FIM sinal …]` no log) |

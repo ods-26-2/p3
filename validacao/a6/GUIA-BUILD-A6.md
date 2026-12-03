@@ -65,6 +65,18 @@ Rodar do worktree **`/opt/ods/p3-main`**, só com os scripts da build (sem `./od
 5. **Usar:** abrir `http://172.18.4.56:8086`; `./a6.sh tocar` toca o `INV2.mp4` (os sinais aparecem
    na tela e no log); `./a6.sh traduzir "o aluno foi ao banco"` pede uma síntese ao S6.
 
+6. **Testes das equipes** (`./a6.sh repos [s6|a6|i4]` → `resultados/repos-a6-<data>.txt`; o pytest é instalado
+   no `/tmp` de cada container, então a placa precisa de internet):
+
+   | Item | O que roda | Esperado hoje |
+   |---|---|---|
+   | R-S6 | testes unitários do S6: os `tests/test_s6_*.py` do repositório **`i4`** (o `s6` não tem testes), contra o clone do `s6` montado como pacote, na imagem `ods-s6` | **10 passam, 1 falha**: `test_synthesize_single_sign_has_no_transition_segments` (o teste importa `s6.schema…` e o S6 importa `schema…`: a mesma classe carregada duas vezes, e o `isinstance` falha; não é defeito da síntese). Rodado no notebook em 03/12 |
+   | R-A6 | `testar_com_s6.py` da APL-2 (integração: comando ao S6 real pelo Kafka e espera a resposta), na imagem `ods-a6`, com o S6 de pé | PASSOU. O script sai sempre com 0: o resultado vem da saída. Ele assina o tópico com um `poll` de 1 s e pode perder a resposta (FALHOU por prazo); compare com o T-S6 do `testar` |
+   | R-I4 | `../inf_i4/inf_i4.sh repos` (suíte `tests/` da INV-2, sem os `test_s6_*`) | todos passando (eram 74/77 em 24/11, antes do `pyarrow` fixado) |
+
+   O A6 não tem testes unitários (o `testes/teste.py` abre a webcam; o `testar_todos_exemplos.py` precisa
+   dos exemplos do I4 e só gera relatórios).
+
 ## Resultado esperado do `./a6.sh testar`
 
 | Item | Esperado | O que confere |

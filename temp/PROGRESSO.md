@@ -768,3 +768,18 @@
 - Feito: p4_video_sim.py P4SIM_CAUDA_S (padrão 3; quadros pretos, mesma sessão, frame_id contínuo); compose P4SIM_CAUDA_S=${I4_CAUDA_S:-3}; inf_i4.env I4_CAUDA_S=3. Testado com ponte falsa: 104+90, 1 sessão; cauda 0 = antigo. Evidência transcrita: validacao/a6/evidencias/aceite-a6-20261203-1806-terminal.txt. Docs: guias a6/inf_i4, CLAUDE, situacao, journal.
 - Atenção: journal.md ganhou uma linha de outra sessão (VER-1/I8 i8-serve) que não é desta tarefa: não entra no commit.
 - Próximo (placa): atualizar p3-main; ../inf_i4/inf_i4.sh parar && ./a6.sh (recria o p4-sim com a cauda); ./a6.sh testar. Se T-I4 ainda falhar: grep -E "SESSÃO|INÍCIO|FIM" no resultados/aceite-a6-*/i4.log.
+
+### 2026-12-03 19:00 — a6 testar: falso "I4 ainda não lê o P4 simulado"
+- Placa: com 1c5f2c5 (cauda), `./a6.sh testar` parou na conferência apesar de o I4 estar pronto (o subir da inf_i4 viu "Aguardando frames").
+- Causa: `docker logs | grep -q` com pipefail → SIGPIPE (141) quando o log cresce (reproduzido localmente: 141 × 0).
+- Feito: a6.sh e inf_i4.sh com `grep … >/dev/null`. Commit 60e6d82, push feito (main = origin/main).
+- Mesmo padrão latente em i1.sh:135, inf_a4.sh:186, inf_i5.sh:110/346 (não alterados; dentro de `until`, só atrasam até o limite).
+- Próximo: placa atualizar o clone e `./a6.sh testar` (sem precisar recriar nada).
+
+### 2026-12-03 19:30 — grep -q nos outros scripts; ./a6.sh repos
+- Feito: `| grep -q` → `grep … >/dev/null` no i1.sh (3), inf_a4.sh (5), inf_i5.sh (3).
+- Levantado: s6 6cac9d6 e a6 f9bd2d8 sem testes unitários; testes do S6 no repo i4 (tests/test_s6_*); a6 tem testar_com_s6.py (integração, sai sempre 0).
+- Feito: `./a6.sh repos [s6|a6|i4]` (R-S6 test_s6_* do i4 contra o s6 montado como pacote na imagem ods-s6; R-A6 testar_com_s6.py na ods-a6; R-I4 = inf_i4.sh repos).
+- inf_i4 repos: tirado o `--network none` (pip precisa de rede) e `--ignore-glob tests/test_s6_*` (erro de coleta interrompia tudo).
+- Resultado (notebook): R-S6 10 passed / 1 failed (isinstance: s6.schema × schema); simulação com docker falso: PASSOU/FALHOU/uso.
+- Próximo: commit; na placa `./a6.sh testar` e `./a6.sh repos`.

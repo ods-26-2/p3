@@ -52,7 +52,7 @@ MAX_CONTRATO=${MAX_CONTRATO:-500}
 # ---------------------------------------------------------------- conferências
 
 checar_gpu() {
-  docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q '"nvidia"' \
+  docker info --format '{{json .Runtimes}}' 2>/dev/null | grep '"nvidia"' >/dev/null \
     || erro "o Docker desta placa não tem o runtime nvidia; o I1 (TensorRT) não sobe sem ele.
   Confira com: docker info | grep -i runtime"
   ok "Docker com runtime nvidia (GPU para o I1)"
@@ -183,7 +183,7 @@ rodando_ha() {
 esperar_i1_pronto() {
   local limite=$((SECONDS + 60)) c
   c=$(container_i1)
-  until docker logs "$c" 2>&1 | grep -q 'Aguardando comandos'; do
+  until docker logs "$c" 2>&1 | grep 'Aguardando comandos' >/dev/null; do
     # De pé há mais de 2 min: a linha de partida pode já ter saído do log (rotação de 10 MB × 3)
     local ha; ha=$(rodando_ha "$c" || echo 0)
     (( ha > 120 )) && break
@@ -311,7 +311,7 @@ logs_desde() {   # logs_desde <container> <desde> [linhas]
 esperar_sessao() {   # esperar_sessao <container> <equipe> <desde> <segundos>
   local limite=$((SECONDS + $4))
   while (( SECONDS < limite )); do
-    logs_desde "$1" "$3" | grep -q "Sessão '$2' encerrada" && return 0
+    logs_desde "$1" "$3" | grep "Sessão '$2' encerrada" >/dev/null && return 0
     sleep 5
   done
   return 1
@@ -325,7 +325,7 @@ esperar_sessao() {   # esperar_sessao <container> <equipe> <desde> <segundos>
 esperar_fim_i1() {   # esperar_fim_i1 <container> <equipe> <desde> <segundos> <quadros>
   local limite=$((SECONDS + $4))
   while (( SECONDS < limite )); do
-    logs_desde "$1" "$3" | grep -q "Sessão '$2' encerrada" && return 0
+    logs_desde "$1" "$3" | grep "Sessão '$2' encerrada" >/dev/null && return 0
     offsets_brutos > "$DEPOIS"
     (( $(delta ods.i1.detections) >= $5 )) && return 2
     sleep 5
@@ -615,7 +615,7 @@ p4_testar() {   # p4_testar [VIDEO] [QUADROS]
     t0=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     publicar_comando "{\"action\": \"START\", \"squad\": \"$equipe\", \"source\": \"video\", \"source_id\": \"$sid\", \"max_frames\": $quadros}"
     sleep 5
-    if logs_desde "$c1" "$t0" | grep -q "START repetido para equipe ativa '$equipe'"; then
+    if logs_desde "$c1" "$t0" | grep "START repetido para equipe ativa '$equipe'" >/dev/null; then
       aviso "a equipe $equipe já tinha uma sessão ativa no I1 (o A4?): o I1 ignorou a fonte deste pedido"
     fi
     esperar_sessao "$c1" "$equipe" "$t0" 300 && sessao=1

@@ -10,6 +10,9 @@
 #   ./a6.sh traduzir "TEXTO" pede ao A6 a tradução português -> Libras (o A6 manda o comando ao S6)
 #   ./a6.sh testar           teste da cadeia (S6 real pelo Kafka, vídeo pelo I4 até o A6, contrato com o
 #                                  validador da INV-2) → resultados/aceite-a6-*.txt
+#   ./a6.sh repos [s6|a6|i4] testes das equipes da cadeia: unitários do S6 (os test_s6_* do repositório i4,
+#                                  contra o s6), integração do A6 com o S6 real (testar_com_s6.py da APL-2) e
+#                                  a suíte do I4 (../inf_i4/inf_i4.sh repos) → resultados/repos-a6-*.txt
 #   ./a6.sh log [a6|s6]      acompanha o log (Ctrl+C para sair)
 #   ./a6.sh status           containers (A6, S6 e a base inf_i4), memória, disco e Kafka
 #   ./a6.sh parar            derruba o A6 e o S6 (a inf_i4 fica: ../inf_i4/inf_i4.sh parar)
@@ -342,6 +345,108 @@ testar() {
   (( f == 0 ))
 }
 
+# ---------------------------------------------------------------- suítes das equipes (./a6.sh repos)
+
+# O que existe de teste nos repositórios da cadeia (conferido em 03/12/2026):
+#   S6 (s6 6cac9d6): nenhum teste no repositório. Os testes unitários do S6 ficaram no repositório
+#      do I4 (tests/test_s6_*.py, de quando o S6 morava lá) e importam o pacote "s6": aqui rodam
+#      contra o clone do s6, montado como pacote, dentro da imagem do S6 (sem editar nada).
+#   A6 (a6 f9bd2d8): sem testes unitários. O testar_com_s6.py da APL-2 é teste de INTEGRAÇÃO: manda
+#      um comando ao S6 real pelo Kafka e espera a resposta; sai sempre com 0, então o resultado vem
+#      da saída. Roda na imagem do A6 (o script não está nela: vai montado do clone).
+#   I4 (i4, inf_i4): suíte tests/ da INV-2, pelo ../inf_i4/inf_i4.sh repos.
+# O pytest é instalado no /tmp do container a cada vez (precisa de internet na placa).
+
+ref_da_base() { sed -n "s/^$1=//p" "$BASE_DIR/$BASE.env" | tail -1; }
+
+conferir_clone() {   # conferir_clone <repo> <commit>: avisa se o clone não está no commit fixado
+  local h; h=$(git --no-optional-locks -C "$SRC_DIR/$1" rev-parse HEAD 2>/dev/null || echo '?')
+  [[ "$h" == "$2" ]] || echo "AVISO: o clone $SRC_DIR/$1 está em ${h:0:7}, não no commit fixado ${2:0:7}"
+}
+
+resumo_pytest() { grep -E '[0-9]+ (passed|failed|error|errors|skipped)|no tests ran|Interrupted' "$1" | tail -1; }
+
+veredito_pytest() {   # veredito_pytest <saída> → PASSOU|FALHOU|BLOQUEADO
+  local r; r=$(resumo_pytest "$1")
+  if [[ -z "$r" ]]; then echo BLOQUEADO
+  elif grep -E 'failed|error|Interrupted|no tests ran' <<<"$r" >/dev/null; then echo FALHOU
+  else echo PASSOU; fi
+}
+
+suite_s6() {
+  local img="ods-s6:$S6_REF" i4ref f args=()
+  i4ref=$(ref_da_base I4_REF)
+  docker image inspect "$img" >/dev/null 2>&1 || { echo "falta a imagem $img (./a6.sh subir)"; return 0; }
+  [[ -d "$SRC_DIR/s6" && -d "$SRC_DIR/i4/tests" ]] || { echo "faltam os clones $SRC_DIR/s6 e/ou $SRC_DIR/i4 (./a6.sh subir)"; return 0; }
+  conferir_clone s6 "$S6_REF"; conferir_clone i4 "$i4ref"
+  for f in "$SRC_DIR"/i4/tests/test_s6_*.py; do
+    [[ -f "$f" ]] && args+=(-v "$f:/r/tests/$(basename "$f"):ro")
+  done
+  (( ${#args[@]} )) || { echo "o i4 não tem tests/test_s6_*.py"; return 0; }
+  echo "testes: $(cd "$SRC_DIR/i4/tests" && echo test_s6_*.py) (i4 ${i4ref:0:7}) · código: s6 ${S6_REF:0:7}"
+  docker run --rm "${args[@]}" -v "$SRC_DIR/s6:/r/pkg/s6:ro" -w /r \
+    -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/r/pkg:/r/pkg/s6:/tmp/pt \
+    --entrypoint sh "$img" -c \
+    'pip install -q --no-cache-dir --target /tmp/pt pytest >/dev/null 2>&1 || { echo "não instalei o pytest (sem rede?)"; exit 3; }
+     python -c "import numpy, pandas, pyarrow; print(\"versões: numpy\", numpy.__version__, \"· pandas\", pandas.__version__, \"· pyarrow\", pyarrow.__version__)"
+     exec python -m pytest -p no:cacheprovider -q -rfE tests' 2>&1 | tail -30
+}
+
+suite_a6() {
+  local img="ods-a6:$A6_REF" script="$SRC_DIR/a6/testar_com_s6.py"
+  docker image inspect "$img" >/dev/null 2>&1 || { echo "falta a imagem $img (./a6.sh subir)"; return 0; }
+  [[ -f "$script" ]] || { echo "sem $script"; return 0; }
+  rodando "$PROJETO" s6 || { echo "o S6 não está rodando (./a6.sh subir): o teste de integração precisa dele"; return 0; }
+  conferir_clone a6 "$A6_REF"
+  echo "testar_com_s6.py --frase \"$A6_TESTE_TEXTO\" --timeout $A6_TESTE_S6_S · broker $KAFKA_BROKER"
+  docker run --rm -v "$script:/app/testar_com_s6.py:ro" -w /app \
+    -e PYTHONDONTWRITEBYTECODE=1 -e KAFKA_BOOTSTRAP_SERVERS="$KAFKA_BROKER" \
+    "$img" python testar_com_s6.py --frase "$A6_TESTE_TEXTO" --timeout "$A6_TESTE_S6_S" 2>&1 \
+    | grep -vE '^%[0-9]\|' | grep -E '^ ?\[|^ ->|correlation_id|"status"|trajectory_ref|unknown_signs|Erro|Error|Traceback|^[A-Za-z]+Error' || true
+}
+
+veredito_a6() {
+  if grep -F 'SUCESSO TOTAL' "$1" >/dev/null; then echo PASSOU
+  elif grep -F 'REPLY RECEBIDA' "$1" >/dev/null; then echo AVISO
+  elif grep -F 'Tempo esgotado' "$1" >/dev/null; then echo FALHOU
+  else echo BLOQUEADO; fi
+}
+
+repos() {
+  local so=${1:-todos}
+  case "$so" in todos|s6|a6|i4) ;; *) erro "uso: ./a6.sh repos [s6|a6|i4]" ;; esac
+  mkdir -p resultados
+  local ts pasta rel v_s6=- v_a6=- v_i4=-
+  ts=$(date +%Y%m%d-%H%M%S); pasta="resultados/repos-a6-$ts"; rel="$pasta.txt"
+  mkdir -p "$pasta"
+  echo "Suítes da cadeia do A6 — $(date '+%Y-%m-%d %H:%M:%S') — $(uname -n)" | tee "$rel"
+
+  if [[ "$so" == todos || "$so" == s6 ]]; then
+    etapa "R-S6: testes unitários do S6 (tests/test_s6_* do repositório i4) na imagem ods-s6" | tee -a "$rel"
+    suite_s6 | tee "$pasta/s6.txt" | tee -a "$rel" || true
+    v_s6=$(veredito_pytest "$pasta/s6.txt")
+  fi
+  if [[ "$so" == todos || "$so" == a6 ]]; then
+    etapa "R-A6: integração da APL-2 (testar_com_s6.py: A6 -> S6 real pelo Kafka) na imagem ods-a6" | tee -a "$rel"
+    suite_a6 | tee "$pasta/a6.txt" | tee -a "$rel" || true
+    v_a6=$(veredito_a6 "$pasta/a6.txt")
+  fi
+  if [[ "$so" == todos || "$so" == i4 ]]; then
+    etapa "R-I4: suíte tests/ da INV-2 (../inf_i4/inf_i4.sh repos)" | tee -a "$rel"
+    "$BASE_DIR/$BASE.sh" repos 2>&1 | tee "$pasta/i4.txt" | tee -a "$rel" || true
+    v_i4=$(veredito_pytest "$pasta/i4.txt")
+  fi
+
+  {
+    echo
+    echo "Resumo"
+    [[ "$v_s6" == - ]] || echo "  R-S6  $v_s6  $(resumo_pytest "$pasta/s6.txt")"
+    [[ "$v_a6" == - ]] || echo "  R-A6  $v_a6  $(case $v_a6 in PASSOU) echo 'resposta do S6 recebida e avaliada pelo A6';; AVISO) echo 'resposta recebida, com sinais desconhecidos';; FALHOU) echo 'sem resposta do S6 no prazo (o script assina o tópico com um poll de 1 s e pode perder a resposta: compare com o T-S6 do ./a6.sh testar)';; *) echo 'não rodou (veja acima)';; esac)"
+    [[ "$v_i4" == - ]] || echo "  R-I4  $v_i4  $(resumo_pytest "$pasta/i4.txt")"
+  } | tee -a "$rel"
+  echo; echo "Relatório: $ODS_DIR_APP/$rel"
+}
+
 # ---------------------------------------------------------------- estado
 
 status() {
@@ -369,6 +474,7 @@ case "${1:-subir}" in
   subir)    subir_base; ods_principal subir "${2:-}" ;;
   tocar)    shift; tocar "$@" ;;
   traduzir) shift; traduzir "$*" ;;
+  repos)    shift; repos "${1:-todos}" ;;
   log)      shift; dc logs -f --tail 50 "${1:-a6}" ;;
   parar)    ods_principal parar; echo "A $BASE (I4 + P4 simulado) continua de pé: $BASE_DIR/$BASE.sh parar" ;;
   *)        ods_principal "$@" ;;

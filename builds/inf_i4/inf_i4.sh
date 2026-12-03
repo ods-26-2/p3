@@ -154,13 +154,18 @@ repos() {
   {
     echo "Suíte do I4 na imagem $IMG — $(date '+%Y-%m-%d %H:%M:%S') — $(uname -n)"
     echo "Restrições do pip na construção: $I4_RESTRICOES_PIP"
+    # Os tests/test_s6_*.py importam o pacote "s6", que não existe no repositório i4 (o S6 foi para o
+    # repositório s6): na coleta, o erro de importação interromperia a suíte inteira. Rodam contra o
+    # s6 no ../a6/a6.sh repos s6.
+    echo "Fora daqui: tests/test_s6_*.py (testes do S6; rodam no ../a6/a6.sh repos s6)"
     docker run --rm --network none --entrypoint python "$IMG" -c \
       'import numpy, pyarrow, pandas, mediapipe, torch; print("versões: numpy", numpy.__version__, "· pyarrow", pyarrow.__version__, "· pandas", pandas.__version__, "· mediapipe", mediapipe.__version__, "· torch", torch.__version__)' 2>&1 | tail -1
-    docker run --rm --network none \
+    # Com rede: o pytest é instalado a cada vez (não está na imagem)
+    docker run --rm -e PYTHONDONTWRITEBYTECODE=1 \
       -v "$SRC_DIR/i4/tests:/app/tests:ro" -v "$SRC_DIR/i4/models:/app/models:ro" -w /app \
       --entrypoint sh "$IMG" -c \
       'pip install -q --no-cache-dir pytest >/dev/null 2>&1 || { echo "não instalei o pytest (sem rede?)"; exit 3; }
-       exec python -m pytest -p no:cacheprovider -q -rfE tests' 2>&1 | tail -25
+       exec python -m pytest -p no:cacheprovider -q -rfE --ignore-glob="tests/test_s6_*" tests' 2>&1 | tail -25 || true
   } | tee "$rel"
   echo; echo "Relatório: $ODS_DIR_APP/$rel"
 }

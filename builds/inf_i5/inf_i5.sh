@@ -62,7 +62,7 @@ container_sim() { container_de "$PROJETO" p5-sim; }
 # ---------------------------------------------------------------- conferências
 
 checar_gpu() {
-  docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q '"nvidia"' \
+  docker info --format '{{json .Runtimes}}' 2>/dev/null | grep '"nvidia"' >/dev/null \
     || erro "o Docker desta placa não tem o runtime nvidia; o I5 (TensorRT) não sobe sem ele.
   Confira com: docker info | grep -i runtime"
   ok "Docker com runtime nvidia (GPU para o I5)"
@@ -107,7 +107,7 @@ esperar_i5() {   # esperar_i5 <segundos>
   local c limite=$((SECONDS + $1))
   c=$(container_i5)
   [[ -n "$c" ]] || return 1
-  until docker logs "$c" 2>&1 | grep -q 'Escutando Shared Memory'; do
+  until docker logs "$c" 2>&1 | grep 'Escutando Shared Memory' >/dev/null; do
     [[ "$(docker inspect -f '{{.State.Status}}' "$c")" == running ]] || return 1
     (( SECONDS < limite )) || return 1
     sleep 5
@@ -343,7 +343,7 @@ testar() {
   while (( SECONDS < limite )); do
     offsets_brutos > "$DEPOIS"
     n=$(delta ods.i5.transcript)
-    docker logs --since "$t0" "$cs" 2>&1 | grep -q '^\[P5-sim\] fim de ' && tocou=1
+    docker logs --since "$t0" "$cs" 2>&1 | grep '^\[P5-sim\] fim de ' >/dev/null && tocou=1
     # Depois do fim do áudio, mais um pouco para o VAD fechar o último lote e o Whisper responder
     if (( tocou && n > 0 )); then sleep 15; offsets_brutos > "$DEPOIS"; n=$(delta ods.i5.transcript); break; fi
     sleep 10
