@@ -34,9 +34,20 @@ while IFS='=' read -r var ref; do
     git -C "$dir" fetch --quiet origin
   fi
   if [[ -n "$(git -C "$dir" status --porcelain --untracked-files=no)" ]]; then
-    echo "$dir tem alterações locais; não mexo. Confira com: git -C $dir status" >&2
+    echo "$dir tem alterações locais ou arquivos faltando; não mexo. Confira com: git -C $dir status" >&2
+    echo "Se só aparecem arquivos apagados (\" D\"), o clone está quebrado (fetch interrompido): clone de novo com" >&2
+    echo "  mv $dir $dir.quebrado-$(date +%Y%m%d) && $0 $ENV_ARQ" >&2
     exit 1
   fi
-  git -C "$dir" checkout --quiet --detach "$ref"
+  # Clone quebrado (03/12/2026: um fetch interrompido por permissão deixou o commit sem as árvores; o
+  # checkout não falhou, e o build não achou o Dockerfile): confere os objetos e a árvore de trabalho.
+  if ! git -C "$dir" checkout --quiet --detach "$ref" \
+     || ! git -C "$dir" fsck --connectivity-only --no-dangling "$ref" >/dev/null 2>&1 \
+     || [[ -n "$(git -C "$dir" status --porcelain --untracked-files=no)" ]]; then
+    echo "$dir está incompleto no commit $ref (objetos faltando ou arquivos ausentes)." >&2
+    echo "Clone de novo: mv $dir $dir.quebrado-$(date +%Y%m%d) && $0 $ENV_ARQ" >&2
+    echo "(nenhum container monta o clone; depois de conferir, apague a pasta .quebrado-*)" >&2
+    exit 1
+  fi
   echo "$repo -> $(git -C "$dir" log -1 --format='%h %cs %s')"
 done < <(grep -E '^[A-Z0-9]+_REF=' "$ENV_ARQ")

@@ -729,3 +729,10 @@
 - 1ª tentativa (antes do fetch): "orquestrador não ficou pronto em 1 minuto": o container lido não tinha "Aguardando comandos" (log rodado). docker logs ods-inf_a4-i1-1 mostra só 28–30/11; o container lido pelo script tem 02–03/12 → existem 2 containers do serviço i1; container_i1 = "dc ps -aq i1 | head -1" pega qualquer um. Provável causa do "i1.log 0 linhas" do T-I1S.
 - Feito: container_i1 (inf_a4.sh, i1.sh) = rodando primeiro, depois -a; rodando_ha(); esperar_i1_pronto/pos_subida aceitam I1 de pé há >120 s sem a linha de partida. container_de (a8_min, inf, inf_a1, inf_a8, inf_i4, inf_i5) idem. bash -n OK em builds/*/*.sh; date -d com StartedAt de nanossegundos OK. Sem commit.
 - Pedido ao usuário: find /opt/ods/src/i1/.git ! -user ods; chown; listar containers do projeto ods-inf_a4.
+
+### 2026-12-03 — 2ª subida: clone do I1 quebrado na placa
+- p3-main 1e21a9b. preparar-codigo: "error: Could not read 8011444…" e mesmo assim "i1 -> 768881c"; build: "unable to read tree cb74c9d…", "open Dockerfile.jetson: no such file". Fetch anterior (permissão) deixou o commit sem árvores; cat-file -e passou, fetch pulado.
+- Feito: comum/preparar-codigo.sh: checkout + fsck --connectivity-only + status limpo, senão para com "mv $dir $dir.quebrado-<data>"; mensagem do status sujo antes do checkout cita arquivos faltando. Simulação (scratchpad/sim): bom 0; árvore removida (objetos soltos) 1 com orientação; arquivo apagado 1.
+- Nenhum compose monta SRC_DIR/i1 (só contexto de build) → mover o clone é seguro.
+- Próximo: usuário move o clone e roda ./inf_a4.sh && ./inf_a4.sh testar; depois apagar i1.quebrado-*.
+- Simulação do clone bom com a conferência nova: i1 -> 768881c, código 0.
