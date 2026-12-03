@@ -7,7 +7,7 @@ cada pedido** (o mais novo em cima em cada seção).
 - **`CLAUDE.md`:** regras e contexto técnico (Jetson, Kafka, lições, pendências por equipe na §8).
 - **`temp/PROGRESSO.md`:** o diário detalhado, passo a passo (o antigo está em `temp/PROGRESSO-arquivo-*.md`).
 
-Última atualização: **01/12/2026**.
+Última atualização: **02/12/2026**.
 
 ---
 
@@ -27,7 +27,7 @@ cada pedido** (o mais novo em cima em cada seção).
 
 | Build | O que sobe | Kafka | Estado | Última validação na placa |
 |---|---|---|---|---|
-| `inf_a4` (era `inf_restrita`) | I1 próprio (GPU) + I2; I3 sob demanda | nuvem | De pé | 25/11: `testar` PASSOU 10/0/0 (nuvem). 27/11: `./inf_a4.sh p4` (P4 da SIS-2 → I1): 150 detecções e 150 trilhas, relatório `.txt` não conferido |
+| `inf_a4` (era `inf_restrita`) | I1 próprio (GPU; `feat/cpu-gpu-prefetch` `768881c` desde 02/12, falta construir na placa) + I2; I3 sob demanda | nuvem | De pé | 25/11: `testar` PASSOU 10/0/0 (nuvem). 27/11: `./inf_a4.sh p4` (P4 da SIS-2 → I1): 150 detecções e 150 trilhas, relatório `.txt` não conferido |
 | `i1` (permanente) | orquestrador do I1 | nuvem | **Fica parado** (decisão de 27/11: a `inf` usa o I1 da `inf_a4`) | 24/11: `testar` PASSOU 16, AVISO 1 |
 | `inf_a1` | I8 **contínuo** (4 eventos de exemplo do I8, SINTÉTICOS, a cada 60 s) para o A1 da nuvem; I1 VER1 sob demanda pela `inf_a4` | nuvem | **De pé na placa** | **28/11: `testar` PASSOU 3/0/0** |
 | `inf_a2` | I6 **contínuo** (vídeo de QR do P3, aceito pelas regras do A2, `cam0`) para o A2 da nuvem | nuvem | **De pé na placa** | **28/11: `testar` PASSOU 5/0/0** |
@@ -47,6 +47,9 @@ cada pedido** (o mais novo em cima em cada seção).
 
 | Data | Pedido | Resultado |
 |---|---|---|
+| 03/12 | Trouxe o `./inf_a4.sh testar` da placa (09:22) | **PASSOU 10/0/0, mas com o I1 antigo `3b2a9cc`**: a troca para o `768881c` (02/12) não tinha commit nem push, e a placa não a recebeu. Vale como referência do I1 antigo (150 detecções, 150 trilhas, `-fp16`, 0 reinícios, contratos 150/150). A linha "Sessão … encerrada" de novo não veio na leitura do log pelo script (0 linhas). Evidência: `validacao/inf_a4/evidencias/aceite-inf_a4-20261203-092214.txt`. Falta: commit e push da troca, depois `./inf_a4.sh` e `testar` na placa |
+| 02/12 | Análise do I4 com o S6 (dentro do I4), atualizações de hoje, se o S6 está correto (campos no barramento), A6 inteiro na Jetson e o que falta a cada componente da placa | **Análise feita, nada alterado nas builds.** S6: envelope e resposta batem com a 6c; faltam o léxico (20 de 100 glosas do A6 têm trajetória), o marcador `INTENSIDADE`, leitura do artefato LEXICON, `trajectory_ref` acessível ao A6 (pasta comum ou HTTP) e o repo `s6` (vazio). I4: `ods.i4.sign` sem `alternatives`, `lexicon_capture` não implementado, vocabulário calibrado cobre ~23 das 100 glosas e só do Lucas; `fb0c0fc` (hoje) corrige o modo calibrado; `inf_i4` (fixada em `34d436c`) nunca rodou na placa. A6 na placa: sem build do P3; precisa de `--no-mock`, Blender para o avatar (fora da imagem), internet para o Qwen3 (chave de API exposta no código: trocar). Commits de hoje que pedem refixar: I5 (`d53eaba`/`650b2d9`/`d65a3e9`/`3ecb7fa`: lê o anel do P5 real, reconecta, Silero sem torch, freio de repetição FP16), P5 (`de5658b`: produtor SHM com `ods.p5.audio_chunk`; **agora compatível com o I5**), I8 (`d2651f0`/`4a2a416`: `ods.i8.piece_analysis` e modelo real; serviço I1+P4), I9 (catálogo do registro; deploy em VM). Fixações não trocadas sem o usuário |
+| 02/12 | Atualizar o I1 que está de pé na placa (`inf_a4`) para a branch nova de desempenho | **Feito no repositório, falta a placa.** Branch `feat/cpu-gpu-prefetch` `768881c` (02/12) = `develop` `140ac9d` + 1 commit. Muda: prefetch (uma thread decodifica e faz o letterbox do próximo quadro na CPU enquanto a GPU infere; fila de 2, `I1_PREFETCH_BUFFER`); letterbox por `cv2.copyMakeBorder` + `blobFromImage`; decodificação da saída do YOLO sem cópias; tempos por etapa e quadros/s na linha `Sessão … encerrada`; logs em stdout, em UTC; `realtime_sync` opcional (desligado; o pedido pode ligar). Da `develop`: pré-cria `ods.i1.command` e `ods.i1.detections` na partida. **Não muda:** pacotes de modelo (as engines da placa valem), comandos, contrato, `Dockerfile.jetson` (só `PYTHONUNBUFFERED`), formato das linhas que os testes do P3 leem. `I1_REF` trocado na `inf_a4` e no `builds/i1` (mesma imagem). Notebook: suíte do I1 52/53 com numpy 1.26 e OpenCV 4.11 (as faixas da imagem; `test_05` pede o `ultralytics`, como antes), `test_orchestrator` 13/13; YAML e `bash -n`. Na placa: imagem nova (`ods-i1-gpu:768881c`), `./inf_a4.sh testar` e comparar os quadros/s |
 | 02/12 | Build do I4 com o pyarrow fixado antes de instalar; vídeo `/home/sys2/SIS-2/videos/INV2.mp4` | **Build `builds/inf_i4`** (I4 `34d436c`): imagem = `dockerfile.python` da INV-2 + `pip -c` com `pyarrow==17.0.0` (requirements deles intacto); `p4-sim` do P3 com a ponte P4R1 da própria INV-2 toca o `INV2.mp4` (pasta da SIS-2, só leitura) quando pedido; `i4` = `ao_vivo` com o modelo geral, `--socket` (contorna o defeito `--p4-source`×`--source`), sem PNGs. `./inf_i4.sh repos` prova a fixação (esperado todos os testes, eram 74/77) e `./inf_i4.sh testar` confere os sinais da sessão e o contrato pelo `ods_bus` deles. Validado só no notebook (simulador com ponte falsa, validador com mensagens do `build_message`). No `ods.sh` (NUVEM), fora da `inf` |
 | 02/12 | O I4 fez as alterações necessárias? | **Em parte; ainda não pronto.** `main` `34d436c` (02/12): **feito:** lê o P4 pela memória compartilhada (dá para usar vídeo pelo modo arquivo do P4), calibração de uma pessoa (Lucas, 76 palavras), compose com perfis `jetson`/`dev`/`s6`. **Falta:** `abrir_fonte` (o modo CALIBRADO continua sem partir), versões de `pyarrow`/`mediapipe`, repo `s6`, vídeo de teste; **defeito novo** na escolha do socket (`--p4-source` × `--source`). O perfil `jetson` usa o modelo geral (a equipe diz que acerta quase zero ao vivo). Recado em `situacao_componentes.md` e CLAUDE.md §8 |
 | 02/12 | Quais A's o P3 está atendendo? | Pelos testes de 02/12 na placa: **sem intervenção do P3:** A8, A4, A2 e A1 (sintético); **com o P3 disparando o I1:** A5 e A3; **não:** A7 e A6. O P3 prova a entrega no Kafka da nuvem com contrato válido; o funcionamento das aplicações na nuvem é com as equipes (o A8 também foi provado na placa, pelo `a8_min`) |
@@ -253,6 +256,7 @@ Tabela completa, com solução sugerida: [`situacao_componentes.md`](situacao_co
 
 | Data | Build | Resultado | Onde |
 |---|---|---|---|
+| 03/12 | `inf_a4` (nuvem, I1 `3b2a9cc`, antes da troca de branch) | PASSOU 10, FALHOU 0: 150/150 detecções e trilhas, `-fp16`, 0 reinícios; log do I1 ainda vazio na leitura do script | `validacao/inf_a4/evidencias/aceite-inf_a4-20261203-092214.txt` |
 | 01/12 | `inf_a1` (nuvem, depois da queda de energia) | PASSOU 3, FALHOU 0: I8 de pé, 0 reinícios, 4/4 no validador do A1 (eventos sintéticos) | `validacao/inf_a1/evidencias/aceite-inf_a1-20261201-181656.txt` |
 | 01/12 | `a8_min` (nuvem, grupo `A8-acesso-jetson`, sobre o I7 da `inf_a8`) | PASSOU 9, FALHOU 1 (T-A3: Expo em 8081 sem resposta, HTTP 000); decisão `OXG8134 -> negado (nao_cadastrado)` | `validacao/a8_min/evidencias/aceite-a8_min-20261201-180316.txt` |
 | 27/11 | `inf_a8` (nuvem, `cam0.mp4`) | PASSOU 5, FALHOU 0, AVISO 0: 9 placas válidas, `-fp16`, 0,1 s, RAM 3,8 GB livres | `validacao/inf_a8/evidencias/aceite-inf_a8-20261127-020650.txt` |
@@ -293,6 +297,9 @@ Tabela completa, com solução sugerida: [`situacao_componentes.md`](situacao_co
 
 ## 8. Histórico deste arquivo
 
+- **02/12/2026 (noite):** reanálise do I5 e do P5. I5 `3ecb7fa` e P5 `ba277fd` falam o mesmo formato (anel `jetson_audio_ring_shm`); simulado no notebook: 669 blocos, 0 saltos. Pytest do I5: 36/37. Achado: o I5 apaga o segmento do P5 ao sair (`resource_tracker`, Python 3.10) e fica surdo ao reiniciar; o mesmo vale para o `p5_sim` da `inf_i5`. Reamostragem bloco a bloco com ruído nas emendas. `inf_i5` segue em `aabe73b`: refixar fica com o usuário.
+- **02/12/2026:** I1 da `inf_a4` (e do `builds/i1`) passa para a branch `feat/cpu-gpu-prefetch` `768881c` (prefetch CPU/GPU); falta construir e testar na placa.
+- **02/12/2026:** I9 vai rodar na nuvem: parar o da placa com `docker stop ods-inf-i9-1` (imagem mantida). Tirar da `inf` de vez ainda não feito.
 - **01/12/2026 (noite):** a resposta da VER-5 confirma o desenho da `a8_min`, que já cobre os 4 passos do e-mail. Entraram no journal a linha da `a8_min` na tabela de builds, o endereço externo `200.17.66.56` e a placa de exemplo `OVK7900` para a demonstração.
 - **01/12/2026 (noite):** limpeza de disco na placa: 4,2 → 12 GB livres.
 - **01/12/2026 (18h20):** `inf_a1` conferida depois da queda de energia: 3/0/0 no Kafka da nuvem; VER-1 roda, com eventos sintéticos.

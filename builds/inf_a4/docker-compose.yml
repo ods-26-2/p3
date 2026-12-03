@@ -95,6 +95,9 @@ services:
       # Sem I1_VIDEOS_DIR: vale o padrão do código, /home/sys2/SIS-2/videos (a pasta original da
       # SIS-2, montada abaixo no mesmo caminho). Os vídeos do P3 ficam em /videos-p3 ("source").
       I1_DEFAULT_TTL: ${I1_DEFAULT_TTL:-60}
+      # Prefetch do I1 768881c (ligado por padrão): quadros já preparados na fila da thread de CPU.
+      # Para desligar, acrescente "--no-prefetch" ao command.
+      I1_PREFETCH_BUFFER: ${I1_PREFETCH_BUFFER:-2}
       I1_CONF: ${I1_CONF:-0.50}
       # trt: sem TensorRT o P2 dá erro em vez de cair calado para a CPU
       P2_BACKEND: trt
