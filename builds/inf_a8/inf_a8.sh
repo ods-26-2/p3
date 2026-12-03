@@ -37,9 +37,11 @@ I1_COMMAND_TOPIC=${I1_COMMAND_TOPIC:-ods.i1.command}
 MAX_CONTRATO=${MAX_CONTRATO:-500}
 ENGINE_I7="$ENGINES_DIR/app-plates-1.0.0"
 
+# O container do serviço que está RODANDO; se nenhum roda, o mais novo. Pode haver mais de um container
+# do mesmo serviço (um parado ficou para trás): "docker ps -aq | head -1" pegava às vezes o parado (03/12/2026).
 container_de() {   # container_de <projeto> <serviço>
-  docker ps -aq --filter label=com.docker.compose.project="$1" \
-    --filter label=com.docker.compose.service="$2" | head -1
+  local f=(--filter label=com.docker.compose.project="$1" --filter label=com.docker.compose.service="$2")
+  { docker ps -q "${f[@]}"; docker ps -aq "${f[@]}"; } | head -1
 }
 container_i7() { container_de "$PROJETO" i7; }
 container_i1() { container_de ods-inf_a4 i1; }

@@ -115,7 +115,16 @@ preparar_engines() {
 
 # ---------------------------------------------------------------- depois do "up"
 
-container_i1() { dc ps -aq i1 2>/dev/null | head -1; }
+# O i1 que está RODANDO; se nenhum roda, o mais novo (pode haver um parado do mesmo serviço, 03/12/2026)
+container_i1() { { dc ps -q i1; dc ps -aq i1; } 2>/dev/null | head -1; }
+
+# Segundos desde a partida do container, se ele está rodando (falha se parado)
+rodando_ha() {
+  local inicio
+  [[ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" == true ]] || return 1
+  inicio=$(docker inspect -f '{{.State.StartedAt}}' "$1") || return 1
+  echo $(( $(date +%s) - $(date -d "$inicio" +%s) ))
+}
 
 pos_subida() {
   preparar_engines
@@ -123,10 +132,15 @@ pos_subida() {
   local limite=$((SECONDS + 60)) c
   c=$(container_i1)
   until docker logs "$c" 2>&1 | grep -q 'Aguardando comandos'; do
+    # De pé há mais de 2 min: a linha de partida pode já ter saído do log (rotação de 10 MB × 3)
+    local ha; ha=$(rodando_ha "$c" || echo 0)
+    (( ha > 120 )) && break
     (( SECONDS < limite )) || { docker logs --tail 30 "$c" 2>&1; erro "o orquestrador não ficou pronto em 1 minuto"; }
     sleep 2
   done
-  ok "I1 pronto: $(docker logs "$c" 2>&1 | grep 'Aguardando comandos' | tail -1)"
+  local linha; linha=$(docker logs "$c" 2>&1 | grep 'Aguardando comandos' | tail -1 || true)
+  if [[ -n "$linha" ]]; then ok "I1 pronto: $linha"
+  else ok "I1 de pé há $(rodando_ha "$c")s (a linha de partida já saiu do log)"; fi
   echo
   echo "Pedidos pelo Kafka ($KAFKA_BROKER), tópico $I1_COMMAND_TOPIC, por exemplo:"
   echo "  ./i1.sh comando '{\"action\": \"START\", \"squad\": \"VER5\", \"source_id\": \"teste-manual\", \"max_frames\": 50}'"

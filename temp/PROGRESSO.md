@@ -723,3 +723,9 @@
 - T-I1S passou pelo Kafka; a linha do log de novo veio com 0 linhas (I1 antigo, log em stderr).
 - Evidência copiada: validacao/inf_a4/evidencias/aceite-inf_a4-20261203-092214.txt (referência do I1 antigo). journal: pedido + resultado.
 - Próximo: commit + push da troca do I1 (pedir ao usuário), depois na placa ./inf_a4.sh e ./inf_a4.sh testar.
+
+### 2026-12-03 — subida da inf_a4 com o I1 768881c falhou na placa
+- p3-main em bbbb550 OK; disco 7,5 GB. preparar-codigo: git fetch em /opt/ods/src/i1 → "insufficient permission for adding an object to repository database .git/objects" → parou (nada construído, I1 antigo de pé).
+- 1ª tentativa (antes do fetch): "orquestrador não ficou pronto em 1 minuto": o container lido não tinha "Aguardando comandos" (log rodado). docker logs ods-inf_a4-i1-1 mostra só 28–30/11; o container lido pelo script tem 02–03/12 → existem 2 containers do serviço i1; container_i1 = "dc ps -aq i1 | head -1" pega qualquer um. Provável causa do "i1.log 0 linhas" do T-I1S.
+- Feito: container_i1 (inf_a4.sh, i1.sh) = rodando primeiro, depois -a; rodando_ha(); esperar_i1_pronto/pos_subida aceitam I1 de pé há >120 s sem a linha de partida. container_de (a8_min, inf, inf_a1, inf_a8, inf_i4, inf_i5) idem. bash -n OK em builds/*/*.sh; date -d com StartedAt de nanossegundos OK. Sem commit.
+- Pedido ao usuário: find /opt/ods/src/i1/.git ! -user ods; chown; listar containers do projeto ods-inf_a4.

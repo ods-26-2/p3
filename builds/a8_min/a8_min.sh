@@ -49,9 +49,11 @@ source "$(dirname "$(readlink -f "$0")")/../comum/lib.sh"
 API="http://$JETSON_IP:3000"
 WEB="http://$JETSON_IP:8081"
 
+# O container do serviço que está RODANDO; se nenhum roda, o mais novo. Pode haver mais de um container
+# do mesmo serviço (um parado ficou para trás): "docker ps -aq | head -1" pegava às vezes o parado (03/12/2026).
 container_de() {   # container_de <projeto> <serviço>
-  docker ps -aq --filter label=com.docker.compose.project="$1" \
-    --filter label=com.docker.compose.service="$2" | head -1
+  local f=(--filter label=com.docker.compose.project="$1" --filter label=com.docker.compose.service="$2")
+  { docker ps -q "${f[@]}"; docker ps -aq "${f[@]}"; } | head -1
 }
 container_backend() { container_de "$PROJETO" a8-backend; }
 container_i7() { container_de ods-inf_a8 i7; }
