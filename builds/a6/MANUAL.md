@@ -120,17 +120,15 @@ Resultado na placa em 03/12/2026: **PASSOU 11, FALHOU 0, AVISO 1**.
 
 Roda os testes dos repositórios dentro das imagens. O pytest é instalado a cada vez, então a placa precisa de
 internet. O relatório fica em `resultados/repos-a6-<data>.txt`. Para rodar só uma parte: `./a6.sh repos s6`,
-`a6`, `i4` ou `i5`.
+`a6` ou `i4`.
 
 | Item | O que roda | Esperado |
 |---|---|---|
 | R-S6 | testes do S6 (ficaram no repositório do I4) contra o código do S6 | 10 passam, 1 falha: importação dupla da mesma classe, não um defeito da síntese |
 | R-A6 | `testar_com_s6.py` da APL-2 (integração com o S6 pelo Kafka) | **AVISO**: o S6 responde (o P3 confere no Kafka), mas o script perde a resposta |
 | R-I4 | suíte da INV-2 (`../inf_i4/inf_i4.sh repos`) | 66 passam |
-| R-I5 | suíte da VER-4, na imagem da build `inf_i5` | 30 passam, 4 falham (conferido só no notebook): 2 pelo `librosa` e 2 pelo VAD sem o `torch` |
 
-O R-I5 é o único que depende de outra build. O A6 não usa o I5, que só entra pela 6c. Ele precisa da imagem
-`ods-i5-gpu`, construída pela `inf_i5`; se ela não estiver na placa, o R-I5 avisa e não roda.
+O I5 fica de fora: o A6 não usa nada dele (só a 6c o lista). Os testes dele são da build `inf_i5`.
 
 ### Teste só do I4: `../inf_i4/inf_i4.sh testar`
 

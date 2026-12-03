@@ -811,3 +811,17 @@
 - Notebook (aabe73b, venv com o requirements do I5): 30 passed, 4 failed (2 librosa, 2 VAD sem torch). Simulado com docker falso: igual; argumento inválido recusado.
 - Feito: builds/a6/MANUAL.md (operação: subir, tradutor, tocar/laço, sinais, testar, repos, problemas, limites, remover). Guia, README, CLAUDE.md e journal atualizados.
 - Próximo: commit quando pedido; na placa `./a6.sh repos i5`.
+
+### 2026-12-03 21:30 — R-I5 na placa; resumo por grupo
+- Placa (e7bc9b3): R-I5 28 passed, 2 failed (librosa, test_kafka_consumer propagação captured_at), 4 errors (test_vad_acceptance setUpClass: soundfile não abre .ogg Opus na imagem Jetson).
+- Notebook com librosa: test_kafka_consumer 12/12.
+- Usuário: falhas de confiabilidade do modelo não importam; importam os testes que tocam o P3 (comunicação, serviços faltantes).
+- Feito: builds/a6/contrato/resumir_i5.py (grupos comunicação × áudio/modelo; causas librosa/Opus; VEREDITO); a6.sh usa -rA --tb=line, guarda a saída completa em resultados/repos-a6-*/i5.txt. Simulado: notebook PASSOU, formato da placa AVISO, falha real de comunicação FALHOU.
+- Evidência: validacao/a6/evidencias/repos-a6-20261203-201220.txt. MANUAL, guia, CLAUDE.md, journal.
+- Próximo: commit quando pedido; na placa `./a6.sh repos i5` (esperado R-I5 AVISO).
+
+### 2026-12-03 21:45 — I5 fora do a6.sh repos (decisão do usuário)
+- Usuário perguntou se o A6 consome o I5: não (f9bd2d8 só usa tópicos do I4 e do S6; I5 só na 6c). Pediu para tirar.
+- Feito: R-I5 removido do a6.sh (suite_i5, ref_de, opção i5), do MANUAL, do guia e do README; resumir_i5.py (não commitado) apagado. a6.sh igual ao bb3b5a5 + 1 comentário. `./a6.sh repos i5` recusado (simulado).
+- Evidência da execução única mantida: validacao/a6/evidencias/repos-a6-20261203-201220.txt.
+- Próximo: commit quando pedido.

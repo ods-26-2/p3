@@ -1,0 +1,37 @@
+Suítes da cadeia do A6 — 2026-12-03 20:12:20 — ods-pc
+
+== R-I5: suíte tests/ da VER-4 na imagem ods-i5-gpu da inf_i5 (fora da cadeia pelo código)
+testes: tests/ do i5 aabe73b, dentro da imagem ods-i5-gpu:aabe73bffb50796e634502e59d576cb7e1d37aa0 (CPU; sem GPU e sem Kafka)
+    def test_propagacao_captured_at_para_start_at():
+        """Valida que o captured_at injetado no VAD é propagado com precisão para o start_at do AudioBatch."""
+>       import librosa
+E       ModuleNotFoundError: No module named 'librosa'
+
+tests/test_kafka_consumer.py:118: ModuleNotFoundError
+_ TestKafkaAudioConsumerAcceptance.test_6_propagacao_captured_at_para_start_at _
+
+self = <test_kafka_consumer.TestKafkaAudioConsumerAcceptance testMethod=test_6_propagacao_captured_at_para_start_at>
+
+    def test_6_propagacao_captured_at_para_start_at(self):
+>       test_propagacao_captured_at_para_start_at()
+
+tests/test_kafka_consumer.py:178: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def test_propagacao_captured_at_para_start_at():
+        """Valida que o captured_at injetado no VAD é propagado com precisão para o start_at do AudioBatch."""
+>       import librosa
+E       ModuleNotFoundError: No module named 'librosa'
+
+tests/test_kafka_consumer.py:118: ModuleNotFoundError
+=========================== short test summary info ============================
+FAILED tests/test_kafka_consumer.py::test_propagacao_captured_at_para_start_at
+FAILED tests/test_kafka_consumer.py::TestKafkaAudioConsumerAcceptance::test_6_propagacao_captured_at_para_start_at
+ERROR tests/test_vad_acceptance.py::TestVADAcceptanceCriteria::test_acceptance_criteria_one_minute_silence_five_seconds_speech
+ERROR tests/test_vad_acceptance.py::TestVADAcceptanceCriteria::test_low_frequency_hum_filtered_out
+ERROR tests/test_vad_acceptance.py::TestVADAcceptanceCriteria::test_pure_silence_yields_zero_batches
+ERROR tests/test_vad_acceptance.py::TestVADAcceptanceCriteria::test_short_transient_click_discarded
+2 failed, 28 passed, 4 errors in 3.44s
+
+Resumo
+  R-I5  FALHOU  2 failed, 28 passed, 4 errors in 3.44s
