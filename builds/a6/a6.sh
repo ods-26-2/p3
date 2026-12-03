@@ -73,7 +73,7 @@ checar_entradas() {
 esperar_log() {   # esperar_log <serviço> <regex> <segundos>
   local c limite=$((SECONDS + $3))
   c=$(container_de "$PROJETO" "$1"); [[ -n "$c" ]] || return 1
-  until docker logs "$c" 2>&1 | grep -qE "$2"; do
+  until docker logs "$c" 2>&1 | grep -E "$2" >/dev/null; do
     [[ "$(docker inspect -f '{{.State.Status}}' "$c")" == running ]] || return 1
     (( SECONDS < limite )) || return 1
     sleep 3
@@ -206,7 +206,7 @@ testar() {
   ci=$(container_de "ods-$BASE" i4); cp=$(container_de "ods-$BASE" p4-sim)
   esperar_log s6 'S6 ouvindo' 60 || erro "o S6 não está ouvindo (./a6.sh log s6)"
   esperar_http "$URL_A6/" 60 || erro "o A6 não responde em $URL_A6"
-  docker logs "$ci" 2>&1 | grep -q 'Aguardando frames' || erro "o I4 da $BASE ainda não lê o P4 simulado ($BASE_DIR/$BASE.sh log)"
+  docker logs "$ci" 2>&1 | grep 'Aguardando frames' >/dev/null || erro "o I4 da $BASE ainda não lê o P4 simulado ($BASE_DIR/$BASE.sh log)"
   ok "A6, S6 e I4 prontos"
 
   local ts; ts=$(date +%Y%m%d-%H%M%S)
@@ -227,7 +227,7 @@ testar() {
   tela_ref=$(awk '$1 == "TELA" { print $3 }' <<<"$trad")
   echo "  comando ${mid:-?} · glosas: ${glosas:-?}"
   limite=$((SECONDS + A6_TESTE_S6_S))
-  until docker logs --since "$t0" "$c6" 2>&1 | grep -q 'S6 -> A6: REPLY DE SÍNTESE'; do
+  until docker logs --since "$t0" "$c6" 2>&1 | grep 'S6 -> A6: REPLY DE SÍNTESE' >/dev/null; do
     (( SECONDS < limite )) || break
     sleep 2
   done
@@ -252,7 +252,7 @@ testar() {
   etapa "Esperando o vídeo terminar (no ritmo dele) e mais ${A6_TESTE_FOLGA_S}s"
   limite=$((SECONDS + 900))
   while (( SECONDS < limite )); do
-    docker logs --since "$t1" "$cp" 2>&1 | grep -q "^\[P4-sim\] fim de $A6_TESTE_VIDEO" && { tocou=1; break; }
+    docker logs --since "$t1" "$cp" 2>&1 | grep "^\[P4-sim\] fim de $A6_TESTE_VIDEO" >/dev/null && { tocou=1; break; }
     sleep 5
   done
   sleep "$A6_TESTE_FOLGA_S"

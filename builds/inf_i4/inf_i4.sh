@@ -95,7 +95,7 @@ esperar_i4() {   # esperar_i4 <segundos>
   local c limite=$((SECONDS + $1))
   c=$(container_i4)
   [[ -n "$c" ]] || return 1
-  until docker logs "$c" 2>&1 | grep -q 'Aguardando frames'; do
+  until docker logs "$c" 2>&1 | grep 'Aguardando frames' >/dev/null; do
     [[ "$(docker inspect -f '{{.State.Status}}' "$c")" == running ]] || return 1
     (( SECONDS < limite )) || return 1
     sleep 5
@@ -243,7 +243,7 @@ testar() {
   local limite=$((SECONDS + 900)) tocou=0 sessao=""
   while (( SECONDS < limite )); do
     sessao=$(docker logs --since "$t0" "$cs" 2>&1 | sed -n "s|^\[P4-sim\] tocando $(basename "$video") (sessão \([0-9a-f-]*\).*|\1|p" | tail -1)
-    docker logs --since "$t0" "$cs" 2>&1 | grep -q "^\[P4-sim\] fim de $(basename "$video")" && { tocou=1; break; }
+    docker logs --since "$t0" "$cs" 2>&1 | grep "^\[P4-sim\] fim de $(basename "$video")" >/dev/null && { tocou=1; break; }
     sleep 5
   done
   sleep "$I4_TESTE_FOLGA_S"
