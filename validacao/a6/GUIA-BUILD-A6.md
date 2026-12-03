@@ -1,5 +1,7 @@
 # Guia — build `a6`: cadeia do A6 (Libras) inteira na Jetson
 
+**Manual de operação** (subir, rodar o vídeo, testar): [`builds/a6/MANUAL.md`](../../builds/a6/MANUAL.md).
+
 Build refeita em 03/12/2026 (decisão do usuário): tudo na placa, no **Kafka da turma da placa**
 (`172.18.4.56:9093`), com o vídeo `INV2.mp4` da pasta da SIS-2.
 
@@ -65,14 +67,15 @@ Rodar do worktree **`/opt/ods/p3-main`**, só com os scripts da build (sem `./od
 5. **Usar:** abrir `http://172.18.4.56:8086`; `./a6.sh tocar` toca o `INV2.mp4` (os sinais aparecem
    na tela e no log); `./a6.sh traduzir "o aluno foi ao banco"` pede uma síntese ao S6.
 
-6. **Testes das equipes** (`./a6.sh repos [s6|a6|i4]` → `resultados/repos-a6-<data>.txt`; o pytest é instalado
+6. **Testes das equipes** (`./a6.sh repos [s6|a6|i4|i5]` → `resultados/repos-a6-<data>.txt`; o pytest é instalado
    no `/tmp` de cada container, então a placa precisa de internet):
 
    | Item | O que roda | Esperado hoje |
    |---|---|---|
    | R-S6 | testes unitários do S6: os `tests/test_s6_*.py` do repositório **`i4`** (o `s6` não tem testes), contra o clone do `s6` montado como pacote, na imagem `ods-s6` | **10 passam, 1 falha**: `test_synthesize_single_sign_has_no_transition_segments` (o teste importa `s6.schema…` e o S6 importa `schema…`: a mesma classe carregada duas vezes, e o `isinstance` falha; não é defeito da síntese). Rodado no notebook em 03/12 |
    | R-A6 | `testar_com_s6.py` da APL-2 (integração: comando ao S6 real pelo Kafka e espera a resposta), na imagem `ods-a6`, com o S6 de pé; depois o P3 confere no Kafka se o S6 respondeu ao `correlation_id` do script | PASSOU, ou **AVISO** quando o script perde a resposta que o S6 deu (placa, 03/12: perdeu; ele assina com `latest` e um `poll` de 1 s antes de mandar o comando). FALHOU só se o S6 não respondeu. O script sai sempre com 0: o resultado vem da saída |
-   | R-I4 | `../inf_i4/inf_i4.sh repos` (suíte `tests/` da INV-2, sem os `test_s6_*`) | todos passando (eram 74/77 em 24/11, antes do `pyarrow` fixado) |
+   | R-I4 | `../inf_i4/inf_i4.sh repos` (suíte `tests/` da INV-2, sem os `test_s6_*`) | todos passando (eram 74/77 em 24/11, antes do `pyarrow` fixado; placa 03/12: 66 passed) |
+   | R-I5 | suíte `tests/` da VER-4 dentro da imagem `ods-i5-gpu:<I5_REF>` da `inf_i5` (CPU, sem GPU nem Kafka). O A6 não consome o I5 (só a 6c o lista); incluído a pedido do usuário (03/12) | **30 passam, 4 falham** (notebook, `aabe73b`): 2 pelo `librosa` não declarado e 2 do VAD sem o `torch`, já anotados à VER-4. Sem a imagem, avisa e não roda |
 
    O A6 não tem testes unitários (o `testes/teste.py` abre a webcam; o `testar_todos_exemplos.py` precisa
    dos exemplos do I4 e só gera relatórios).

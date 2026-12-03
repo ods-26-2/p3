@@ -118,7 +118,7 @@ requirements deles. Desde 03/12/2026: Kafka **da placa**, base da `a6` (saiu de 
 
 | Build | Sobe por padrão | Sob demanda | Testes | Guia |
 |---|---|---|---|---|
-| `a6/` | `s6` (repositório `s6` `6cac9d6`, Dockerfile da INV-2) + `a6` (A6 `f9bd2d8`, Dockerfile da APL-2, `--no-mock`, porta 8086); a base `inf_i4` (I4 + P4 simulado) sobe antes, se faltar | `./a6.sh tocar [VIDEO]` (pela `inf_i4`) · `./a6.sh traduzir "texto"` · `./a6.sh log [a6\|s6]` | `./a6.sh testar` (A6 → S6 real → A6 com o validador da INV-2; vídeo → I4 → A6; grupos; descartes) · `./a6.sh repos [s6\|a6\|i4]` (testes das equipes: unitários do S6, integração do A6, suíte do I4) | [`validacao/a6/GUIA-BUILD-A6.md`](../validacao/a6/GUIA-BUILD-A6.md) |
+| `a6/` | `s6` (repositório `s6` `6cac9d6`, Dockerfile da INV-2) + `a6` (A6 `f9bd2d8`, Dockerfile da APL-2, `--no-mock`, porta 8086); a base `inf_i4` (I4 + P4 simulado) sobe antes, se faltar | `./a6.sh tocar [VIDEO]` (pela `inf_i4`) · `./a6.sh traduzir "texto"` · `./a6.sh log [a6\|s6]` | `./a6.sh testar` (A6 → S6 real → A6 com o validador da INV-2; vídeo → I4 → A6; grupos; descartes) · `./a6.sh repos [s6\|a6\|i4\|i5]` (testes das equipes: unitários do S6, integração do A6, suítes do I4 e do I5); manual: `a6/MANUAL.md` | [`validacao/a6/GUIA-BUILD-A6.md`](../validacao/a6/GUIA-BUILD-A6.md) |
 
 Desde 03/12/2026 (decisão do usuário): Kafka **da placa** nas duas builds (o `./a6.sh` recusa subir com brokers diferentes).
 A tela do A6 usa o S6 simulado interno dele (defeito do A6): o S6 real é conferido pelo Kafka (`T-A6M` fica AVISO).

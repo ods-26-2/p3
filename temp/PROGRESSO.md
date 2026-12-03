@@ -805,3 +805,9 @@
 ### 2026-12-03 20:40 — R-A6 com a conferência pelo Kafka (placa, bb3b5a5)
 - R-A6 AVISO: o S6 respondeu ao correlation_id do script; o script da APL-2 perdeu a resposta. Evidência: validacao/a6/evidencias/repos-a6-20261203-193307.txt.
 - Cadeia do A6 fechada na placa. Pendente: recados à APL-2 e à INV-2.
+
+### 2026-12-03 21:10 — R-I5 no a6.sh repos; manual da build a6
+- Feito: `./a6.sh repos i5` (suite_i5: imagem ods-i5-gpu:<I5_REF da inf_i5>, --entrypoint "", pytest no /tmp, versões e librosa/torch presentes ou não).
+- Notebook (aabe73b, venv com o requirements do I5): 30 passed, 4 failed (2 librosa, 2 VAD sem torch). Simulado com docker falso: igual; argumento inválido recusado.
+- Feito: builds/a6/MANUAL.md (operação: subir, tradutor, tocar/laço, sinais, testar, repos, problemas, limites, remover). Guia, README, CLAUDE.md e journal atualizados.
+- Próximo: commit quando pedido; na placa `./a6.sh repos i5`.

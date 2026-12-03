@@ -10,9 +10,10 @@
 #   ./a6.sh traduzir "TEXTO" pede ao A6 a tradução português -> Libras (o A6 manda o comando ao S6)
 #   ./a6.sh testar           teste da cadeia (S6 real pelo Kafka, vídeo pelo I4 até o A6, contrato com o
 #                                  validador da INV-2) → resultados/aceite-a6-*.txt
-#   ./a6.sh repos [s6|a6|i4] testes das equipes da cadeia: unitários do S6 (os test_s6_* do repositório i4,
-#                                  contra o s6), integração do A6 com o S6 real (testar_com_s6.py da APL-2) e
-#                                  a suíte do I4 (../inf_i4/inf_i4.sh repos) → resultados/repos-a6-*.txt
+#   ./a6.sh repos [s6|a6|i4|i5]  testes das equipes: unitários do S6 (os test_s6_* do repositório i4,
+#                                  contra o s6), integração do A6 com o S6 real (testar_com_s6.py da APL-2),
+#                                  a suíte do I4 (../inf_i4/inf_i4.sh repos) e a do I5 (na imagem da inf_i5)
+#                                  → resultados/repos-a6-*.txt
 #   ./a6.sh log [a6|s6]      acompanha o log (Ctrl+C para sair)
 #   ./a6.sh status           containers (A6, S6 e a base inf_i4), memória, disco e Kafka
 #   ./a6.sh parar            derruba o A6 e o S6 (a inf_i4 fica: ../inf_i4/inf_i4.sh parar)
@@ -370,9 +371,13 @@ testar() {
 #      um comando ao S6 real pelo Kafka e espera a resposta; sai sempre com 0, então o resultado vem
 #      da saída. Roda na imagem do A6 (o script não está nela: vai montado do clone).
 #   I4 (i4, inf_i4): suíte tests/ da INV-2, pelo ../inf_i4/inf_i4.sh repos.
+#   I5 (i5, inf_i5): fora da cadeia pelo código (o A6 não consome I5; a 6c o lista). A suíte tests/ da
+#      VER-4 roda dentro da imagem ods-i5-gpu:<I5_REF> da build inf_i5 (os testes vão na imagem, no
+#      mesmo commit), em CPU, sem GPU e sem Kafka. Pedido do usuário (03/12/2026).
 # O pytest é instalado no /tmp do container a cada vez (precisa de internet na placa).
 
 ref_da_base() { sed -n "s/^$1=//p" "$BASE_DIR/$BASE.env" | tail -1; }
+ref_de() { sed -n "s/^$2=//p" "$ODS_DIR_BUILDS/$1/$1.env" | tail -1; }   # ref_de <build> <VAR>
 
 conferir_clone() {   # conferir_clone <repo> <commit>: avisa se o clone não está no commit fixado
   local h; h=$(git --no-optional-locks -C "$SRC_DIR/$1" rev-parse HEAD 2>/dev/null || echo '?')
@@ -434,6 +439,20 @@ suite_a6() {   # suite_a6 <pasta>
   fi
 }
 
+suite_i5() {
+  local ref img
+  ref=$(ref_de inf_i5 I5_REF); img="ods-i5-gpu:$ref"
+  [[ -n "$ref" ]] || { echo "sem I5_REF em ../inf_i5/inf_i5.env"; return 0; }
+  docker image inspect "$img" >/dev/null 2>&1 || { echo "falta a imagem $img (construída pela build inf_i5: ../inf_i5/inf_i5.sh subir)"; return 0; }
+  echo "testes: tests/ do i5 ${ref:0:7}, dentro da imagem $img (CPU; sem GPU e sem Kafka)"
+  # --entrypoint "": sem o aviso "== CUDA ==" da base l4t e sem o run.sh do I5
+  docker run --rm --entrypoint "" -w /app -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/app:/tmp/pt "$img" sh -c \
+    'pip3 install -q --no-cache-dir --target /tmp/pt pytest >/dev/null 2>&1 || { echo "não instalei o pytest (sem rede?)"; exit 3; }
+     python3 -c "import numpy, scipy, onnxruntime; print(\"versões: numpy\", numpy.__version__, \"· scipy\", scipy.__version__, \"· onnxruntime\", onnxruntime.__version__)"
+     for m in librosa torch; do python3 -c "import $m" 2>/dev/null && echo "$m: instalado" || echo "$m: ausente na imagem"; done
+     exec python3 -m pytest -p no:cacheprovider -q -rfE tests' 2>&1 | tail -30
+}
+
 veredito_a6() {
   if grep -F 'SUCESSO TOTAL' "$1" >/dev/null; then echo PASSOU
   elif grep -F 'REPLY RECEBIDA' "$1" >/dev/null; then echo AVISO
@@ -444,9 +463,9 @@ veredito_a6() {
 
 repos() {
   local so=${1:-todos}
-  case "$so" in todos|s6|a6|i4) ;; *) erro "uso: ./a6.sh repos [s6|a6|i4]" ;; esac
+  case "$so" in todos|s6|a6|i4|i5) ;; *) erro "uso: ./a6.sh repos [s6|a6|i4|i5]" ;; esac
   mkdir -p resultados
-  local ts pasta rel v_s6=- v_a6=- v_i4=-
+  local ts pasta rel v_s6=- v_a6=- v_i4=- v_i5=-
   ts=$(date +%Y%m%d-%H%M%S); pasta="resultados/repos-a6-$ts"; rel="$pasta.txt"
   mkdir -p "$pasta"
   echo "Suítes da cadeia do A6 — $(date '+%Y-%m-%d %H:%M:%S') — $(uname -n)" | tee "$rel"
@@ -466,6 +485,11 @@ repos() {
     "$BASE_DIR/$BASE.sh" repos 2>&1 | tee "$pasta/i4.txt" | tee -a "$rel" || true
     v_i4=$(veredito_pytest "$pasta/i4.txt")
   fi
+  if [[ "$so" == todos || "$so" == i5 ]]; then
+    etapa "R-I5: suíte tests/ da VER-4 na imagem ods-i5-gpu da inf_i5 (fora da cadeia pelo código)" | tee -a "$rel"
+    suite_i5 | tee "$pasta/i5.txt" | tee -a "$rel" || true
+    v_i5=$(veredito_pytest "$pasta/i5.txt")
+  fi
 
   {
     echo
@@ -473,6 +497,7 @@ repos() {
     [[ "$v_s6" == - ]] || echo "  R-S6  $v_s6  $(resumo_pytest "$pasta/s6.txt")"
     [[ "$v_a6" == - ]] || echo "  R-A6  ${v_a6%_SCRIPT}  $(case $v_a6 in PASSOU) echo 'resposta do S6 recebida e avaliada pelo A6';; AVISO) echo 'resposta recebida, com sinais desconhecidos';; AVISO_SCRIPT) echo 'o S6 respondeu (conferido no Kafka), mas o script do A6 perdeu a resposta: ele assina o tópico com "latest" e um poll de 1 s antes de mandar o comando (defeito do script da APL-2)';; FALHOU) echo 'o S6 não respondeu ao comando do script (conferido no Kafka)';; *) echo 'não rodou (veja acima)';; esac)"
     [[ "$v_i4" == - ]] || echo "  R-I4  $v_i4  $(resumo_pytest "$pasta/i4.txt")"
+    [[ "$v_i5" == - ]] || echo "  R-I5  $v_i5  $(resumo_pytest "$pasta/i5.txt")"
   } | tee -a "$rel"
   echo; echo "Relatório: $ODS_DIR_APP/$rel"
 }
