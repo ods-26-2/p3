@@ -1,0 +1,49 @@
+Suítes da cadeia do A6 — 2026-12-03 18:36:54 — ods-pc
+
+== R-S6: testes unitários do S6 (tests/test_s6_* do repositório i4) na imagem ods-s6
+testes: test_s6_build_lexicon.py test_s6_synthesizer.py test_s6_transition.py (i4 d003f95) · código: s6 6cac9d6
+versões: numpy 2.4.6 · pandas 2.3.3 · pyarrow 26.0.1
+..F........                                                              [100%]
+=================================== FAILURES ===================================
+____________ test_synthesize_single_sign_has_no_transition_segments ____________
+
+    def test_synthesize_single_sign_has_no_transition_segments():
+        config = _config()
+        lexicon = {"Aluno": _fake_clip(config, 10, 0.1)}
+        output = synthesize(["Aluno"], lexicon, SynthesizerConfig(landmarks=config, transition_frames=4))
+    
+>       assert isinstance(output, SynthesisOutput)
+E       AssertionError: assert False
+E        +  where False = isinstance(SynthesisOutput(comando=['Aluno'], segments=[SynthesisSegment(tipo='sinal', sinal='Aluno', start_frame=0, end_frame=10..._per_point': 3, 'point_dims': ('vx', 'vy', 'vz')}], frame_timestamps_ms=[0, 40, 80, 120, 160, 200, 240, 280, 320, 360]), SynthesisOutput)
+
+tests/test_s6_synthesizer.py:26: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_s6_synthesizer.py::test_synthesize_single_sign_has_no_transition_segments
+1 failed, 10 passed in 1.17s
+
+== R-A6: integração da APL-2 (testar_com_s6.py: A6 -> S6 real pelo Kafka) na imagem ods-a6
+testar_com_s6.py --frase "o aluno foi ao banco" --timeout 60 · broker 172.18.4.56:9093
+ [PASSO 1 - A6] PRÉ-VALIDAÇÃO & SUGESTÃO DE CORREÇÃO ANTES DO ENVIO
+ -> Todas as palavras já estão no LEXICON.
+ -> Ordem Gramatical Libras : ['ALUNO', 'BANCO']
+ -> Marcador Facial         : NEUTRO
+ [PASSO 2 - A6 -> S6] PUBLICANDO `ods.s6.synthesis.command`
+[OK] Comando enviado! Aguardando `ods.s6.synthesis.reply` do S6 (correlation_id=e9c57596-1a51-41f1-8e87-2971d2c7c810) por até 60s...
+[AVISO] Tempo esgotado aguardando reply do S6.
+
+== R-I4: suíte tests/ da INV-2 (../inf_i4/inf_i4.sh repos)
+
+== tests/ da INV-2 (pytest) na ods-i4-p3:d003f95ea6708dc7369356fc7dde069247a86ae2 → resultados/repos-inf_i4-20261203-183808.txt
+Suíte do I4 na imagem ods-i4-p3:d003f95ea6708dc7369356fc7dde069247a86ae2 — 2026-12-03 18:38:08 — ods-pc
+Restrições do pip na construção: pyarrow==17.0.0
+Fora daqui: tests/test_s6_*.py (testes do S6; rodam no ../a6/a6.sh repos s6)
+versões: numpy 1.26.4 · pyarrow 17.0.0 · pandas 2.3.3 · mediapipe 1.3.0 · torch 2.15.0+cpu
+..................................................................       [100%]
+66 passed in 4.71s
+
+Relatório: /opt/ods/p3-main/builds/inf_i4/resultados/repos-inf_i4-20261203-183808.txt
+
+Resumo
+  R-S6  FALHOU  1 failed, 10 passed in 1.17s
+  R-A6  FALHOU  sem resposta do S6 no prazo (o script assina o tópico com um poll de 1 s e pode perder a resposta: compare com o T-S6 do ./a6.sh testar)
+  R-I4  PASSOU  66 passed in 4.71s

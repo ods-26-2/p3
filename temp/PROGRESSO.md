@@ -790,3 +790,15 @@
 - Feito: a6.sh espera "I4 -> A6" até A6_TESTE_A6I_S (180, novo no a6.env); falha explica se não houve linha [QWEN3]. Simulado: atraso → PASSOU 11/0/1; sem registro → FALHOU com motivo.
 - Evidência: validacao/a6/evidencias/aceite-a6-20261203-1829-terminal.txt. Guia e CLAUDE.md atualizados.
 - Próximo: commit (pedir), placa `./a6.sh testar; ./a6.sh repos` e `docker logs --since 30m ods-a6-a6-1 2>&1 | grep -E "I4 -> A6|QWEN3"`.
+
+### 2026-12-03 20:10 — 3º a6 testar: 11/0/1; repos na placa
+- Placa (e4379c4): testar PASSOU 11/0/1 (cadeia inteira; AVISO tela S6 simulado). I4 1 sinal DESCONHECIDO 0,18; Qwen3 "O desconhecido.".
+- repos: R-S6 10/1 (esperado), R-I4 66 passed (pyarrow 17.0.0, numpy 1.26.4), R-A6 tempo esgotado (script APL-2: latest + poll 1 s).
+- Feito: R-A6 confere no Kafka (offsets antes/depois, ler_novas da reply, correlation_id do script): AVISO se o S6 respondeu e o script perdeu; FALHOU se não. Simulado nos dois casos.
+- Evidências copiadas para validacao/a6/evidencias/. CLAUDE.md (título a6, 3ª execução, APL-2), guia e journal atualizados.
+- Próximo: commit/push quando pedido; na placa `./a6.sh repos a6`.
+
+### 2026-12-03 20:30 — repos a6 de novo na placa (versão sem a conferência pelo Kafka)
+- R-A6 de novo "Tempo esgotado" (2 de 2): o script da APL-2 perde a resposta de forma reproduzível. Evidência: validacao/a6/evidencias/repos-a6-20261203-192523.txt.
+- Acesso de casa: 200.17.66.56 só deixa passar 22 e 80 (8086 e 9092–9096 fechadas); Kafka da nuvem 34.66.235.91:9093 responde (51 tópicos ods.*).
+- Próximo: commit/push da conferência pelo Kafka (aguarda o usuário); proxy com senha se a 8086 for aberta.

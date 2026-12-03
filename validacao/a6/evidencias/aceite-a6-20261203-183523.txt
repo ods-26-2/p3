@@ -1,0 +1,30 @@
+Teste de aceitação da build a6 — 2026-12-03 18:36:53 — ods-pc
+Kafka: 172.18.4.56:9093 · A6 f9bd2d8, S6 6cac9d6, I4 d003f95 (inf_i4) · texto "o aluno foi ao banco" · vídeo INV2.mp4 · desde 2026-12-03T21:35:23Z
+Memória disponível: 3219 MB → 2841 MB
+
+T-A6C  PASSOU  A6 e S6 contínuos, sem reinício              running; RestartCount a6 0, s6 0
+T-A6W  PASSOU  tradutor no ar, léxico carregado              HTTP 200 em :8086; 100 sinais no léxico
+T-GRP  PASSOU  consumidores do A6 e do S6 no broker           A6-libras-correcao 1, S6-synthesis-jetson 1 membro(s)
+T-A6S  PASSOU  A6 publicou o comando ao S6                    c0286838-a4c7-4801-8ad8-2168932e1ec4 · glosas ALUNO BANCO · producer A6
+T-S6   PASSOU  S6 real respondeu (correlation_id, contrato)   s6://trajectories/12f68f162c49.json · 257 quadros · desconhecidas: -
+T-A6R  PASSOU  A6 consumiu a resposta do S6 real              log do A6: Trajetória: s6://trajectories/12f68f162c49.json
+T-A6M  AVISO   a tela mostra a trajetória do S6 real         a tela usou o S6 SIMULADO do A6 (s6://trajectories/traj_1131ae18ec.json); real: s6://trajectories/12f68f162c49.json (defeito do A6)
+T-P4S  PASSOU  P4 simulado tocou o vídeo                     [P4-sim] fim de INV2.mp4: 195 quadros publicados (104 do vídeo + 91 pretos de cauda; sessão 786c2f
+T-I4   PASSOU  I4 publicou sinais do vídeo                   1 ods.i4.sign, 0 ods.i4.facial_marker
+T-A6I  PASSOU  A6 recebeu os sinais do I4                     1 sinal(is) no log do A6
+T-A6D  PASSOU  A6 não descartou mensagens                    0 'mensagem descartada'
+T-QW   PASSOU  frase em português (API Qwen3)                1 frase(s)
+
+Sinais que o A6 recebeu do I4 (o texto depende do modelo geral do I4, que acerta pouco ao vivo):
+  Glosa recebida: 'DESCONHECIDO' (conf=0.18) | Contexto atual: ['DESCONHECIDO']
+  >>> [FIM DE FRASE / CONTEXTO FECHADO: frase-002] <<<
+  Sinais recebidos na ordem   : ['DESCONHECIDO']
+  frase: O desconhecido.
+
+Mensagens por tópico, todas as origens (antes → depois):
+  ods.i4.facial_marker                0 →        0
+  ods.i4.sign                         3 →        4
+  ods.s6.synthesis.command            4 →        5
+  ods.s6.synthesis.reply              2 →        3
+
+Resumo: PASSOU 11, FALHOU 0, AVISO 1

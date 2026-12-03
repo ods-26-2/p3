@@ -407,22 +407,37 @@ suite_s6() {
      exec python -m pytest -p no:cacheprovider -q -rfE tests' 2>&1 | tail -30
 }
 
-suite_a6() {
-  local img="ods-a6:$A6_REF" script="$SRC_DIR/a6/testar_com_s6.py"
+suite_a6() {   # suite_a6 <pasta>
+  local img="ods-a6:$A6_REF" script="$SRC_DIR/a6/testar_com_s6.py" pasta=$1 saida cid
   docker image inspect "$img" >/dev/null 2>&1 || { echo "falta a imagem $img (./a6.sh subir)"; return 0; }
   [[ -f "$script" ]] || { echo "sem $script"; return 0; }
   rodando "$PROJETO" s6 || { echo "o S6 não está rodando (./a6.sh subir): o teste de integração precisa dele"; return 0; }
   conferir_clone a6 "$A6_REF"
   echo "testar_com_s6.py --frase \"$A6_TESTE_TEXTO\" --timeout $A6_TESTE_S6_S · broker $KAFKA_BROKER"
-  docker run --rm -v "$script:/app/testar_com_s6.py:ro" -w /app \
+  offsets_brutos > "$pasta/a6-offsets-1.txt"
+  saida=$(docker run --rm -v "$script:/app/testar_com_s6.py:ro" -w /app \
     -e PYTHONDONTWRITEBYTECODE=1 -e KAFKA_BOOTSTRAP_SERVERS="$KAFKA_BROKER" \
-    "$img" python testar_com_s6.py --frase "$A6_TESTE_TEXTO" --timeout "$A6_TESTE_S6_S" 2>&1 \
-    | grep -vE '^%[0-9]\|' | grep -E '^ ?\[|^ ->|correlation_id|"status"|trajectory_ref|unknown_signs|Erro|Error|Traceback|^[A-Za-z]+Error' || true
+    "$img" python testar_com_s6.py --frase "$A6_TESTE_TEXTO" --timeout "$A6_TESTE_S6_S" 2>&1 || true)
+  grep -vE '^%[0-9]\|' <<<"$saida" \
+    | grep -E '^ ?\[|^ ->|correlation_id|"status"|trajectory_ref|unknown_signs|Erro|Error|Traceback|^[A-Za-z]+Error' || true
+  # O script assina a resposta com "latest" e um poll de 1 s antes de mandar o comando: se a partição
+  # ainda não estava atribuída, ele perde a resposta. Confere no Kafka se o S6 respondeu ao comando dele.
+  cid=$(grep -oE 'correlation_id=[0-9a-f-]{36}' <<<"$saida" | head -n1 | cut -d= -f2 || true)
+  [[ -n "$cid" ]] || return 0
+  offsets_brutos > "$pasta/a6-offsets-2.txt"
+  ler_novas ods.s6.synthesis.reply "$pasta/a6-offsets-1.txt" "$pasta/a6-offsets-2.txt" "$pasta/a6-respostas.jsonl"
+  if grep -F "\"correlation_id\": \"$cid\"" "$pasta/a6-respostas.jsonl" >/dev/null \
+     || grep -F "\"correlation_id\":\"$cid\"" "$pasta/a6-respostas.jsonl" >/dev/null; then
+    echo "CONFERÊNCIA NO KAFKA: o S6 respondeu ao comando $cid (ods.s6.synthesis.reply)"
+  else
+    echo "CONFERÊNCIA NO KAFKA: nenhuma resposta do S6 ao comando $cid"
+  fi
 }
 
 veredito_a6() {
   if grep -F 'SUCESSO TOTAL' "$1" >/dev/null; then echo PASSOU
   elif grep -F 'REPLY RECEBIDA' "$1" >/dev/null; then echo AVISO
+  elif grep -F 'CONFERÊNCIA NO KAFKA: o S6 respondeu' "$1" >/dev/null; then echo AVISO_SCRIPT
   elif grep -F 'Tempo esgotado' "$1" >/dev/null; then echo FALHOU
   else echo BLOQUEADO; fi
 }
@@ -443,7 +458,7 @@ repos() {
   fi
   if [[ "$so" == todos || "$so" == a6 ]]; then
     etapa "R-A6: integração da APL-2 (testar_com_s6.py: A6 -> S6 real pelo Kafka) na imagem ods-a6" | tee -a "$rel"
-    suite_a6 | tee "$pasta/a6.txt" | tee -a "$rel" || true
+    suite_a6 "$pasta" | tee "$pasta/a6.txt" | tee -a "$rel" || true
     v_a6=$(veredito_a6 "$pasta/a6.txt")
   fi
   if [[ "$so" == todos || "$so" == i4 ]]; then
@@ -456,7 +471,7 @@ repos() {
     echo
     echo "Resumo"
     [[ "$v_s6" == - ]] || echo "  R-S6  $v_s6  $(resumo_pytest "$pasta/s6.txt")"
-    [[ "$v_a6" == - ]] || echo "  R-A6  $v_a6  $(case $v_a6 in PASSOU) echo 'resposta do S6 recebida e avaliada pelo A6';; AVISO) echo 'resposta recebida, com sinais desconhecidos';; FALHOU) echo 'sem resposta do S6 no prazo (o script assina o tópico com um poll de 1 s e pode perder a resposta: compare com o T-S6 do ./a6.sh testar)';; *) echo 'não rodou (veja acima)';; esac)"
+    [[ "$v_a6" == - ]] || echo "  R-A6  ${v_a6%_SCRIPT}  $(case $v_a6 in PASSOU) echo 'resposta do S6 recebida e avaliada pelo A6';; AVISO) echo 'resposta recebida, com sinais desconhecidos';; AVISO_SCRIPT) echo 'o S6 respondeu (conferido no Kafka), mas o script do A6 perdeu a resposta: ele assina o tópico com "latest" e um poll de 1 s antes de mandar o comando (defeito do script da APL-2)';; FALHOU) echo 'o S6 não respondeu ao comando do script (conferido no Kafka)';; *) echo 'não rodou (veja acima)';; esac)"
     [[ "$v_i4" == - ]] || echo "  R-I4  $v_i4  $(resumo_pytest "$pasta/i4.txt")"
   } | tee -a "$rel"
   echo; echo "Relatório: $ODS_DIR_APP/$rel"
