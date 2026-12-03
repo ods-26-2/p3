@@ -39,7 +39,7 @@ do pedido. Com o teste corrigido (fim da sessão também pelo Kafka), **`inf_a4`
 | `inf` | I9 `249ac83` contínuo; I3 sob demanda | **sim** (I9 "Up About an hour") | Sim: aceite 8/0/2 (02/12; avisos = I4 fora e I5 parado): I1 VER3 → 300 conformidades do I9, I3 publicado | **A5** (e A3 pela classe pessoa): só quando o P3 pede o I1 VER3/VER6. I3: a `cal-INV1-1` do A4 já está publicada |
 | `inf_i5` | I5 `aabe73b` (Whisper na GPU) + P5 simulado | **não** (parada de propósito em 02/12) | Validada: aceite **7/0/0** (02/12), `-fp16`; **o texto em português entra em repetição** (engine FP16) | **A7: não, no momento.** Parada porque, de pé, a placa ficou no limite da memória; sem P5 real, só transcreve o que o P3 tocar (`./inf_i5.sh falar`) |
 | `a8_min` | **removida em 03/12/2026** (decisão do usuário): `./limpar.sh --imagens` na placa antes de atualizar o clone | — | Último aceite: 10/0/0 (02/12) | — |
-| `a6` + `inf_i4` | A6 `f9bd2d8` + S6 `6cac9d6` (`a6`) sobre I4 `d003f95` + P4 simulado (`inf_i4`), Kafka da placa (03/12) | **ainda não subida** | Notebook: A6 ↔ S6 e I4 → A6 compatíveis com o código real; `./a6.sh testar` simulado 11/0/1 | **A6 na placa** (a tela usa o S6 simulado do A6: defeito da APL-2) |
+| `a6` + `inf_i4` | A6 `f9bd2d8` + S6 `6cac9d6` (`a6`) sobre I4 `d003f95` + P4 simulado (`inf_i4`), Kafka da placa (03/12) | **sim** (03/12) | Placa 03/12: **8/2/2**: A6 ↔ S6 real ok; o I4 não publicou sinais (o `INV2.mp4` curto deixava o sinal aberto; corrigido no P4 simulado com cauda de quadros pretos, a rodar) | **A6 na placa** (a tela usa o S6 simulado do A6: defeito da APL-2) |
 
 
 **Recursos (02/12):** memória disponível 2,9 GB com a `inf_i5` parada (com ela de pé, chegou a ~2,1 GB e a primeira carga do

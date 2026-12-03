@@ -76,13 +76,26 @@ Rodar do worktree **`/opt/ods/p3-main`**, só com os scripts da build (sem `./od
 | T-S6 | PASSOU | o S6 real respondeu com `correlation_id` do comando, `status OK`, envelope válido |
 | T-A6R | PASSOU | o A6 consumiu a resposta do S6 real (aparece no log) |
 | **T-A6M** | **AVISO** | **a tela usa a trajetória do S6 simulado do A6, não a do S6 real** (defeito do A6, abaixo) |
-| T-P4S | PASSOU | o P4 simulado tocou o `INV2.mp4` até o fim |
+| T-P4S | PASSOU | o P4 simulado tocou o `INV2.mp4` até o fim (104 quadros + 90 pretos de cauda) |
 | T-I4 | PASSOU | o I4 publicou `ods.i4.sign` durante o vídeo |
 | T-A6I | PASSOU | o A6 recebeu os sinais (`I4 -> A6` no log) |
 | T-A6D | PASSOU | o A6 não descartou nenhuma mensagem |
 | T-QW | PASSOU ou AVISO | frase em português pela API Qwen3 (precisa de internet na placa) |
 
 O texto dos sinais não é conferido: a INV-2 diz que o modelo geral acerta pouco ao vivo.
+
+## Na placa
+
+- **03/12/2026, 1ª execução** (Kafka da placa): **PASSOU 8, FALHOU 2, AVISO 2**
+  ([`evidencias/aceite-a6-20261203-1806-terminal.txt`](evidencias/aceite-a6-20261203-1806-terminal.txt)). A6 ↔ S6
+  funcionou de ponta a ponta (comando do A6, resposta do S6 real com `correlation_id`, consumida pelo A6). **T-I4 e
+  T-A6I falharam:** o I4 não publicou nenhum sinal. Causa (conferida no código do I4 e reproduzida com o
+  `SignSegmenter` real): o I4 só fecha um sinal ao receber um quadro novo (mão abaixada 5 s, pessoa perdida 1,5 s ou
+  6 s de sinal), e o `INV2.mp4` tem 104 quadros (~3,5 s): quando o vídeo acaba, o P4 simulado parava de mandar
+  quadros e o sinal ficava aberto. **Correção no P3:** o P4 simulado manda `I4_CAUDA_S` (3 s) de quadros pretos
+  depois do vídeo, na mesma sessão (câmera ligada sem ninguém); o I4 perde a pessoa e fecha o sinal no último quadro
+  real. Ainda não rodada na placa: atualizar o clone, `../inf_i4/inf_i4.sh parar && ./a6.sh` (recria o p4-sim) e
+  `./a6.sh testar`.
 
 ## Limitações (defeitos das equipes; sem contorno sem editar o código)
 

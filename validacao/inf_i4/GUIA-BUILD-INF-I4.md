@@ -7,6 +7,11 @@ de teste é o `INV2.mp4` da pasta da SIS-2 (`/home/sys2/SIS-2/videos`).
 > guia em [`../a6/GUIA-BUILD-A6.md`](../a6/GUIA-BUILD-A6.md)): **Kafka da placa** (`172.18.4.56:9093`, o da nuvem só
 > por `inf_i4.local.env`) e I4 `d003f95` (o `s6_synthesis/` saiu do repositório e do Dockerfile; o `ao_vivo` e o
 > `ods_bus` não mudaram). Onde este guia diz "Kafka da nuvem", leia "Kafka da build". O `./a6.sh` sobe esta build.
+>
+> **Cauda de quadros pretos (03/12/2026):** depois do vídeo, o P4 simulado manda `I4_CAUDA_S` (padrão 3 s) de
+> quadros pretos na mesma sessão. Motivo: o I4 só fecha um sinal ao receber quadro novo, e o `INV2.mp4` (104
+> quadros) acabava com o sinal aberto (placa, 03/12: nenhum `ods.i4.sign`). O sinal fecha por "pessoa perdida"
+> (1,5 s) e termina no último quadro real. `I4_CAUDA_S=0` desliga.
 
 **Estado (02/12/2026): ainda não rodada na Jetson.** No notebook, foram validados:
 - `bash -n`, YAML e interpolação das variáveis, e `pyflakes`;

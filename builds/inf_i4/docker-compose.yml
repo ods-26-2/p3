@@ -71,6 +71,8 @@ services:
       P4SIM_VIDEO_PADRAO: /videos/${I4_VIDEO:?defina I4_VIDEO}
       P4SIM_LACO: ${I4_LACO:-nao}
       P4SIM_PAUSA_S: ${I4_PAUSA_S:-30}
+      # Quadros pretos depois do vídeo, na mesma sessão, para o I4 fechar o último sinal (ver p4_video_sim.py)
+      P4SIM_CAUDA_S: ${I4_CAUDA_S:-3}
       P4SIM_FILA: /fila
     volumes:
       - ./p4_video_sim.py:/p3/p4_video_sim.py:ro
