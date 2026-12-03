@@ -40,7 +40,8 @@ IMG="ods-i4-p3:$I4_REF"
 # do mesmo serviço (um parado ficou para trás): "docker ps -aq | head -1" pegava às vezes o parado (03/12/2026).
 container_de() {   # container_de <projeto> <serviço>
   local f=(--filter label=com.docker.compose.project="$1" --filter label=com.docker.compose.service="$2")
-  { docker ps -q "${f[@]}"; docker ps -aq "${f[@]}"; } | head -1
+  # awk lê tudo: com "head -1" o 2º docker ps morria com SIGPIPE e, com pipefail, o script saía calado
+  { docker ps -q "${f[@]}"; docker ps -aq "${f[@]}"; } | awk 'NR == 1'
 }
 container_i4()  { container_de "$PROJETO" i4; }
 container_sim() { container_de "$PROJETO" p4-sim; }

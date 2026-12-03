@@ -736,3 +736,9 @@
 - Nenhum compose monta SRC_DIR/i1 (só contexto de build) → mover o clone é seguro.
 - Próximo: usuário move o clone e roda ./inf_a4.sh && ./inf_a4.sh testar; depois apagar i1.quebrado-*.
 - Simulação do clone bom com a conferência nova: i1 -> 768881c, código 0.
+
+### 2026-12-03 tarde — inf_a4 com I1 768881c: imagem ok, kafka-topicos e testar
+- Build da imagem ods-i1-gpu:768881c OK (clone refeito), disco 7 GB. up: i2 Running, i1 Recreated, kafka-topicos exit 1 (14:21–14:22 "Connection to node -1 (34.66.235.91:9093) could not be established", Timed out createTopics) → i1 ficou Created. Só um container do i1 agora.
+- Usuário: docker start ods-inf_a4-i1-1; nuvem voltou (api-versions ok); I1 "Aguardando comandos" no broker da nuvem.
+- ./inf_a4.sh testar saiu calado depois de checar_i1_permanente: c1=$(container_i1) com "{ dc ps -q; dc ps -aq; } | head -1" → SIGPIPE 141 + pipefail + set -e (reproduzido). Corrigido com awk 'NR == 1' em container_i1 (inf_a4, i1) e container_de (a8_min, inf, inf_a1, inf_a8, inf_i4, inf_i5). Teste com docker falso: devolve o rodando, saída 0. bash -n OK. Sem commit.
+- Sugestão pendente: kafka-topicos com novas tentativas e só aviso, para não deixar o i1 em Created.

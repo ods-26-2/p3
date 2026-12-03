@@ -116,7 +116,8 @@ preparar_engines() {
 # ---------------------------------------------------------------- depois do "up"
 
 # O i1 que está RODANDO; se nenhum roda, o mais novo (pode haver um parado do mesmo serviço, 03/12/2026)
-container_i1() { { dc ps -q i1; dc ps -aq i1; } 2>/dev/null | head -1; }
+# awk lê tudo: com "head -1" o 2º "dc ps" morria com SIGPIPE e, com pipefail, o script saía calado (03/12)
+container_i1() { { dc ps -q i1; dc ps -aq i1; } 2>/dev/null | awk 'NR == 1'; }
 
 # Segundos desde a partida do container, se ele está rodando (falha se parado)
 rodando_ha() {
