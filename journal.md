@@ -45,7 +45,8 @@ cada pedido** (o mais novo em cima em cada seção).
 
 ## 2. Pedidos do usuário (mais recentes primeiro)
 
-- **04/12 — I6 da `inf_a2` passa a ler a câmera do P4 (não rodado na placa).** `I6_SOURCE_MODE=CAMERA`
+- **04/12 — Como subir os containers depois que a Jetson desliga (só resposta, nada alterado).** Ordem: conferir/ligar o Docker (`systemctl is-enabled docker containerd`; `sudo systemctl start containerd docker`), conferir o container `kafka` (restart: no; é de outro grupo: avisar o dono), `jetson_clocks` se usado, e `./<build>.sh` (subir) de cada build em uso a partir de `/opt/ods/p3-main/builds`: `inf_a4`, `inf_a8`, `inf_a1`, `inf_a2` (a câmera precisa do P4 nativo da SIS-2) e `a6` (sobe a `inf_i4`); depois `status`/`testar`.
+- **04/12 — I6 da `inf_a2` passa a ler a câmera do P4 (não rodado na placa).** `I6_SOURCE_MODE=camera`
   (`imx519`, socket `/tmp/p4_imx519_shm`, `ipc: host`, `/tmp` só leitura); mesma imagem, só recria o container.
   O vídeo de QR fica como `I6_SOURCE_MODE=direto` (por `inf_a2.local.env`). `inf_a2.sh`: QR só no modo direto,
   T-P4S (socket), teste filtra pelo `source_id` da câmera, T-I6Q vira AVISO com QR qualquer. O A2 ficou intocado:
@@ -55,6 +56,15 @@ cada pedido** (o mais novo em cima em cada seção).
   ("Trajetoria copiada de /data/trajectories/a0ff578721ed.json"); `./a6.sh trajetoria`: IGUAL. A tela segue com a do
   S6 simulado (`traj_673b404049.json`): defeito da APL-2. O `/opt/ods/p3-main` tinha sido trocado para a branch `main`
   local em `9f409db` (01/12, 43 commits atrás); voltou para `--detach origin/main` (`a5aab55`).
+- **04/12 — S6 `d06db83`: trajetória pelo Kafka.** Pedido: "Atualize a build de s6. S6 recebeu uma atualização.
+  Logo a6 também receberá." O S6 novo não grava arquivo: publica a trajetória como evento em
+  `ods.s6.synthesis.trajectory` (EV-SERVICO) e a resposta traz `trajectory_id` (sem `trajectory_ref`, sem
+  `--trajectory-dir`). Feito: `S6_REF` `d06db83`; saíram o volume `s6-trajetorias` e o `S6_TRAJECTORY_DIR`; o
+  `kafka-topicos` cria o tópico novo com `max.message.bytes` 5 MB (só o tópico); `validar_s6.py` confere o evento
+  (T-S6J novo); T-A6R pelo histórico do A6; T-A6T vira AVISO enquanto o A6 `534db9c` não assinar o tópico (hoje ele
+  não recebe a trajetória real); `./a6.sh trajetoria [ID]` lê do Kafka e faz `docker cp` para o A6. Esperado
+  13/0/3. Validado só no notebook (`bash -n`, `shellcheck`, YAML, validador e leitura do evento com o `ods_bus` real
+  do S6). Na placa: `docker volume rm ods-a6_s6-trajetorias` depois de subir.
 - **04/12 — "O arquivo da trajetória não está sendo lido adequadamente" (análise, sem mudanças).** Causa no
   código do A6 `534db9c`: a tela (`translate_pt_to_libras`, `servidor_a6.py` 197–211) monta a resposta com o S6
   **simulado** (`mock_service.handle_s6_synthesis_command`), que grava uma trajetória falsa `traj_*.json` em

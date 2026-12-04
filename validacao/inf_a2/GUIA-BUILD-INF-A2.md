@@ -62,7 +62,7 @@ Como o P3 monta o QR:
 
 ## 4a. Fonte do I6: câmera do P4 (desde 04/12/2026)
 
-- **Padrão:** `I6_SOURCE_MODE=CAMERA` (pedido do usuário, 04/12/2026). O I6 lê os quadros do **P4 nativo da
+- **Padrão:** `I6_SOURCE_MODE=camera` (pedido do usuário, 04/12/2026). O I6 lê os quadros do **P4 nativo da
   SIS-2** pela memória compartilhada: socket `/tmp/p4_<I6_P4_CAMERA>_shm` (padrão `imx519`; aceita
   `imx477` ou `imx519,imx477`), protocolo `P4R1`. O container usa `ipc: host` e o `/tmp` da placa **só
   leitura**: não cria nem apaga nada da SIS-2.
