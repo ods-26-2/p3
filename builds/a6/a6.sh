@@ -12,9 +12,9 @@
 #   ./a6.sh video [NOME|CAMINHO …]   sem argumento: os vídeos copiados para o A6 (volume a6-videos, /videos) e o
 #                                  que a tela toca; com argumento: copia um vídeo da pasta A6_VIDEOS_DIR (nome) ou
 #                                  de qualquer caminho da placa para /videos (A6_VIDEO_PATH escolhe o da tela)
-#   ./a6.sh trajetoria [REF] copia uma trajetória do S6 para o A6 em dois passos pela placa, com os nomes
-#                                  fixos dos containers (S6_CONTAINER -> pasta temporária -> A6_CONTAINER:
-#                                  /app/avatar/entry/); sem REF, a última que o S6 gravou
+#   ./a6.sh trajetoria [ID]  lê do Kafka (ods.s6.synthesis.trajectory) a trajetória que o S6 publicou e a
+#                                  copia para o A6 (pasta temporária -> docker cp A6_CONTAINER:/app/avatar/
+#                                  entry/<ID>.json); sem ID, a última
 #   ./a6.sh traduzir "TEXTO" pede ao A6 a tradução português -> Libras (o A6 manda o comando ao S6)
 #   ./a6.sh testar           teste da cadeia (S6 real pelo Kafka, vídeo pelo I4 até o A6, contrato com o
 #                                  validador da INV-2) → resultados/aceite-a6-*.txt
@@ -40,7 +40,7 @@ source "$(dirname "$(readlink -f "$0")")/../comum/lib.sh"
 
 BASE=inf_i4
 BASE_DIR="$ODS_DIR_BUILDS/$BASE"
-TOPICOS_RE='^ods\.(s6\.synthesis\.(command|reply)|i4\.(sign|facial_marker))$'
+TOPICOS_RE='^ods\.(s6\.synthesis\.(command|reply|trajectory)|i4\.(sign|facial_marker))$'
 URL_A6="http://127.0.0.1:${A6_PORTA:-8086}"
 
 # O container do serviço que está RODANDO; se nenhum roda, o mais novo (mesma regra da inf_i4)
@@ -158,16 +158,14 @@ print("VIDEO", d.get("video") or "-", "SESSAO", s.get("session_id") or "-", s.ge
 
 VOL_VIDEOS="${PROJETO}_a6-videos"
 
-# Trajetórias: o S6 grava em /data/trajectories (volume s6-trajetorias); o A6 534db9c as copia para
-# /app/avatar/entry/ (buscar_trajetoria). Pasta no S6 e destino no A6:
-TRAJ_S6=/data/trajectories
+# Trajetórias: desde o S6 d06db83 (04/12/2026) o S6 publica cada uma como evento em
+# ods.s6.synthesis.trajectory (payload: trajectory_id, fps, frame_count, coordinates, frames) e a resposta
+# traz o trajectory_id; não há mais arquivo no S6. O A6 534db9c ainda procura um arquivo pelo
+# trajectory_ref e não assina o tópico. Destino no A6 (o mesmo do buscar_trajetoria dele):
 TRAJ_A6=/app/avatar/entry
-
-nome_trajetoria() {   # "s6://trajectories/traj_x.json" -> "traj_x.json" (recusa nome estranho, como o A6)
-  local n=${1%/}; n=${n##*/}
-  [[ "$n" =~ ^[A-Za-z0-9._-]+$ && "$n" != .* ]] || return 1
-  echo "$n"
-}
+TOPICO_TRAJ=ods.s6.synthesis.trajectory
+# Arquivo em que o A6 registra cada mensagem que recebe do Kafka (kafka_integration.py, save_dir padrão)
+HIST_A6=/app/mensagens_recebidas_kafka/historico_kafka.jsonl
 
 # Os containers de pé são os desta versão da build? (nome fixo e imagem do commit do a6.env). Um
 # "git checkout" novo sem "./a6.sh subir" deixa rodando os antigos (nomes ods-a6-a6-1/ods-a6-s6-1, outra
@@ -193,39 +191,75 @@ $(sed 's/^/  /' <<<"$p")
   Rode ./a6.sh subir (constrói o que falta e recria o A6 e o S6 com os nomes ${A6_CONTAINER}/${S6_CONTAINER})."
 }
 
-# A cópia em dois passos pela placa (o "docker cp" do A6 534db9c não roda dentro do container dele):
-#   docker cp $S6_CONTAINER:$TRAJ_S6/<arquivo> <pasta temporária>
-#   docker cp <pasta temporária>/<arquivo> $A6_CONTAINER:$TRAJ_A6/<arquivo>
-# Normalmente desnecessária: o A6 lê o mesmo volume (S6_TRAJECTORY_DIR). Serve para repor uma trajetória
-# que o A6 trocou pela SIMULADA (quando não achou a real, ele gera uma no lugar).
-trajetoria() {   # trajetoria [REF]
-  local nome tmp
-  rodando "$PROJETO" s6 && rodando "$PROJETO" a6 || erro "o S6 e o A6 precisam estar de pé: ./a6.sh subir"
-  exigir_containers_atuais
-  if [[ -n "${1:-}" ]]; then nome=$(nome_trajetoria "$1") || erro "trajectory_ref inválido: '$1'"
-  else
-    nome=$(docker exec "$S6_CONTAINER" sh -c "ls -t '$TRAJ_S6' | head -1") || erro "não consegui listar $TRAJ_S6 no $S6_CONTAINER"
-    [[ -n "$nome" ]] || erro "o S6 ainda não gravou nenhuma trajetória (./a6.sh traduzir \"texto\")"
-    nome=$(nome_trajetoria "$nome") || erro "nome inesperado em $TRAJ_S6: '$nome'"
-  fi
-  tmp=$(mktemp -d)
-  if ! docker cp "$S6_CONTAINER:$TRAJ_S6/$nome" "$tmp/$nome"; then
-    rm -rf -- "$tmp"; erro "não achei $TRAJ_S6/$nome no $S6_CONTAINER"
-  fi
-  if ! docker cp "$tmp/$nome" "$A6_CONTAINER:$TRAJ_A6/$nome"; then
-    rm -rf -- "$tmp"; erro "não consegui copiar para $A6_CONTAINER:$TRAJ_A6/$nome"
-  fi
-  rm -rf -- "$tmp"
-  ok "trajetória $nome: $S6_CONTAINER:$TRAJ_S6 → $A6_CONTAINER:$TRAJ_A6 ($(trajetoria_no_a6 "$nome"))"
+# As últimas N mensagens do tópico das trajetórias (uma por linha) em <arquivo>. Tópico de 1 partição
+# (o kafka-topicos o cria assim).
+ultimas_trajetorias() {   # ultimas_trajetorias <arquivo> [N]
+  local arq=$1 n=${2:-20} fim ini
+  : > "$arq"
+  fim=$(kafka kafka-get-offsets --bootstrap-server "$KAFKA_BROKER" --topic "$TOPICO_TRAJ" 2>/dev/null \
+    | awk -F: '$2 == 0 { print $3 }')
+  [[ "${fim:-0}" =~ ^[0-9]+$ ]] && (( fim > 0 )) || return 0
+  ini=$(( fim > n ? fim - n : 0 ))
+  kafka kafka-console-consumer --bootstrap-server "$KAFKA_BROKER" --topic "$TOPICO_TRAJ" --partition 0 \
+    --offset "$ini" --max-messages "$(( fim - ini ))" --timeout-ms 20000 >> "$arq" 2>/dev/null || true
 }
 
-# A cópia que o A6 tem é a do S6? IGUAL | DIFERENTE (o A6 gerou a simulada) | FALTA | SEM_S6
-trajetoria_no_a6() {   # trajetoria_no_a6 <arquivo>
-  docker exec "$A6_CONTAINER" python -c 'import filecmp, os, sys
-a, b = sys.argv[1] + "/" + sys.argv[3], sys.argv[2] + "/" + sys.argv[3]
-if not os.path.isfile(b): print("SEM_S6")
-elif not os.path.isfile(a): print("FALTA")
-else: print("IGUAL" if filecmp.cmp(a, b, shallow=False) else "DIFERENTE")' "$TRAJ_A6" "$TRAJ_S6" "$1" 2>/dev/null || echo "FALTA"
+# Lê a trajetória do Kafka e a copia para o A6 (docker cp, pelo nome fixo do container). Hoje é só para
+# conferência: a tela do A6 534db9c não a lê (usa a do S6 simulado interno) e ele não assina o tópico.
+trajetoria() {   # trajetoria [TRAJECTORY_ID]
+  local tmp info rc=0 tid nq fps ses pub
+  rodando "$PROJETO" a6 || erro "o A6 precisa estar de pé: ./a6.sh subir"
+  exigir_containers_atuais
+  tmp=$(mktemp -d)
+  ultimas_trajetorias "$tmp/eventos.jsonl" 50
+  info=$(python3 - "$tmp/eventos.jsonl" "${1:-}" "$tmp" <<'EOF'
+import json, re, sys
+arq, quer, pasta = sys.argv[1:4]
+ev = None
+for linha in open(arq, encoding="utf-8"):
+    linha = linha.strip()
+    if not linha.startswith("{"):
+        continue
+    try:
+        m = json.loads(linha)
+    except json.JSONDecodeError:
+        continue
+    p = m.get("payload") or {}
+    if p.get("trajectory_id") and (not quer or p["trajectory_id"] == quer):
+        ev = m
+if ev is None:
+    sys.exit(3)
+p = ev["payload"]
+tid = str(p["trajectory_id"])
+if not re.fullmatch(r"[A-Za-z0-9._-]+", tid) or tid.startswith("."):
+    sys.exit(4)
+with open(f"{pasta}/{tid}.json", "w", encoding="utf-8") as f:
+    json.dump(p, f, ensure_ascii=False)
+print(tid, p.get("frame_count", "-"), p.get("fps", "-"), ev.get("session_id") or "-", ev.get("published_at") or "-")
+EOF
+  ) || rc=$?
+  if (( rc != 0 )); then
+    rm -rf -- "$tmp"
+    case $rc in
+      3) if [[ -n "${1:-}" ]]; then erro "a trajetória $1 não está entre as 50 últimas de $TOPICO_TRAJ"
+         else erro "nenhuma trajetória em $TOPICO_TRAJ (./a6.sh traduzir \"texto\")"; fi ;;
+      4) erro "trajectory_id com caracteres inesperados no Kafka" ;;
+      *) erro "não consegui ler as trajetórias de $TOPICO_TRAJ" ;;
+    esac
+  fi
+  read -r tid nq fps ses pub <<<"$info"
+  if ! docker cp "$tmp/$tid.json" "$A6_CONTAINER:$TRAJ_A6/$tid.json"; then
+    rm -rf -- "$tmp"; erro "não consegui copiar para $A6_CONTAINER:$TRAJ_A6/$tid.json"
+  fi
+  rm -rf -- "$tmp"
+  ok "trajetória $tid ($nq quadros, $fps fps, sessão $ses, publicada $pub): Kafka → $A6_CONTAINER:$TRAJ_A6/$tid.json"
+}
+
+# Quantas vezes <texto> aparece no histórico do que o A6 recebeu pelo Kafka (0 se não houver o arquivo)
+no_historico_a6() {   # no_historico_a6 <texto>
+  local n
+  n=$(docker exec "$A6_CONTAINER" grep -c -F -- "$1" "$HIST_A6" 2>/dev/null) || true
+  [[ "$n" =~ ^[0-9]+$ ]] && echo "$n" || echo 0
 }
 
 # Sem argumento: o que há no volume e o que a tela toca. Com argumentos: copia cada vídeo para o volume. Um
@@ -268,7 +302,7 @@ p = cmd.get("payload") or {}
 rp = r.get("s6_reply_payload") or {}
 print("MID", cmd.get("message_id", "-"))
 print("GLOSAS", " ".join(p.get("glosses") or []) or "-")
-print("TELA", rp.get("status", "-"), rp.get("trajectory_ref") or "-")
+print("TELA", rp.get("status", "-"), rp.get("trajectory_id") or rp.get("trajectory_ref") or "-")
 EOF
 }
 
@@ -280,9 +314,10 @@ traduzir() {
   echo "$r" | sed 's/^/  /'
   mid=$(awk '$1 == "MID" { print $2 }' <<<"$r")
   sleep 5
-  echo "Resposta do S6 REAL (log do A6; a tela mostra a do simulado interno):"
-  docker logs --since 1m "$(container_de "$PROJETO" a6)" 2>&1 | grep -A1 'S6 -> A6: REPLY' | grep 'Status:' | tail -1 \
-    | sed 's/^/  /' || echo "  nenhuma ainda (./a6.sh log a6; comando $mid)"
+  echo "Resposta do S6 REAL (log do S6; a tela mostra a do simulado interno):"
+  docker logs --since 1m "$(container_de "$PROJETO" s6)" 2>&1 | grep -F "msg_id=$mid" | tail -1 \
+    | sed 's/^/  /' | grep . || echo "  nenhuma ainda (./a6.sh log s6; comando $mid)"
+  echo "  A trajetória vai pelo Kafka ($TOPICO_TRAJ); para pô-la no A6: ./a6.sh trajetoria"
 }
 
 # ---------------------------------------------------------------- Kafka
@@ -370,14 +405,23 @@ testar() {
   offsets_brutos > "$pasta/offsets-1.txt"
   ler_novas ods.s6.synthesis.command "$pasta/offsets-0.txt" "$pasta/offsets-1.txt" "$pasta/s6.command.jsonl"
   ler_novas ods.s6.synthesis.reply "$pasta/offsets-0.txt" "$pasta/offsets-1.txt" "$pasta/s6.reply.jsonl"
+  ler_novas "$TOPICO_TRAJ" "$pasta/offsets-0.txt" "$pasta/offsets-1.txt" "$pasta/s6.trajectory.jsonl"
   local saida_c
   saida_c=$(docker run --rm --network none --entrypoint python -e PYTHONPATH=/app \
     -v "$ODS_DIR_APP/contrato:/p3/contrato:ro" -v "$ODS_DIR_APP/$pasta:/p3/msgs:ro" \
-    "ods-s6:$S6_REF" -u /p3/contrato/validar_s6.py /p3/msgs/s6.command.jsonl /p3/msgs/s6.reply.jsonl "${mid:--}" 2>&1) || true
+    "ods-s6:$S6_REF" -u /p3/contrato/validar_s6.py /p3/msgs/s6.command.jsonl /p3/msgs/s6.reply.jsonl "${mid:--}" \
+    /p3/msgs/s6.trajectory.jsonl 2>&1) || true
   echo "$saida_c" > "$pasta/contrato-s6.txt"
   local ca cv cprod cerr ra rv rprod rstat rref rfr runk rerr
   read -r _ ca cv cprod cerr <<<"$(grep '^COMANDO ' <<<"$saida_c" || echo "COMANDO 0 0 - validador_não_rodou")"
   read -r _ ra rv rprod rstat rref rfr runk rerr <<<"$(grep '^RESPOSTA ' <<<"$saida_c" || echo "RESPOSTA 0 0 - - - - - validador_não_rodou")"
+  local ta tv tprod tn tses terr
+  read -r _ ta tv tprod _ tn tses terr <<<"$(grep '^TRAJETORIA ' <<<"$saida_c" || echo "TRAJETORIA 0 0 - - - - validador_não_rodou")"
+  # O A6 registrou a resposta? (histórico do que ele recebe pelo Kafka; o log dele só mostra
+  # "Trajetória: None", porque procura o trajectory_ref, que o S6 d06db83 não manda mais)
+  local h_rpl=0 h_traj=0
+  [[ -n "$mid" && "$mid" != - ]] && h_rpl=$(no_historico_a6 "\"correlation_id\": \"$mid\"")
+  [[ -n "$rref" && "$rref" != - ]] && h_traj=$(no_historico_a6 "\"trajectory_id\": \"$rref\"")
 
   # ---- 2. vídeo -> I4 -> A6
   local t1 tocou=0 p4_estava=0 sessao_p4="" p4_desc=""
@@ -462,26 +506,21 @@ testar() {
     registrar T-S6 PASSOU "S6 real respondeu (correlation_id, contrato)" "$rref · $rfr quadros · desconhecidas: $runk"
   elif (( ra == 1 )); then registrar T-S6 FALHOU "S6 real respondeu (correlation_id, contrato)" "producer $rprod, status $rstat, válida $rv: $rerr"
   else registrar T-S6 FALHOU "S6 real respondeu (correlation_id, contrato)" "$rerr (./a6.sh log s6)"; fi
-  if [[ -n "$rref" && "$rref" != - ]] && grep -qF "Trajetória: $rref" "$pasta/a6.log"; then
-    registrar T-A6R PASSOU "A6 consumiu a resposta do S6 real" "log do A6: Trajetória: $rref"
+  if (( ta == 1 && tv == 1 )) && [[ "$tprod" == S6 ]]; then
+    registrar T-S6J PASSOU "S6 publicou a trajetória ($TOPICO_TRAJ, EV-SERVICO)" "$rref · $tn quadros · sessão $tses"
+  elif (( ta == 1 )); then registrar T-S6J FALHOU "S6 publicou a trajetória ($TOPICO_TRAJ, EV-SERVICO)" "producer $tprod, válida $tv: $terr"
+  else registrar T-S6J FALHOU "S6 publicou a trajetória ($TOPICO_TRAJ, EV-SERVICO)" "$terr"; fi
+  if (( h_rpl > 0 )); then
+    registrar T-A6R PASSOU "A6 consumiu a resposta do S6 real" "correlation_id $mid no histórico do A6 ($HIST_A6)"
   elif [[ -z "$rref" || "$rref" == - ]]; then registrar T-A6R FALHOU "A6 consumiu a resposta do S6 real" "sem resposta do S6 para conferir"
-  else registrar T-A6R FALHOU "A6 consumiu a resposta do S6 real" "sem 'Trajetória: $rref' no log do A6"; fi
-  # O A6 (534db9c) copia a trajetória numa thread depois da resposta: espera até 20 s
-  local tnome tcopia=FALTA
-  if tnome=$(nome_trajetoria "${rref:--}" 2>/dev/null) && [[ "$rref" != - ]]; then
-    limite=$((SECONDS + 20))
-    while :; do
-      tcopia=$(trajetoria_no_a6 "$tnome")
-      [[ "$tcopia" == FALTA && $SECONDS -lt $limite ]] || break
-      sleep 2
-    done
-    case "$tcopia" in
-      IGUAL) registrar T-A6T PASSOU "A6 pegou a trajetória do S6 real" "$TRAJ_A6/$tnome = $TRAJ_S6/$tnome (volume s6-trajetorias)" ;;
-      DIFERENTE) registrar T-A6T FALHOU "A6 pegou a trajetória do S6 real" "$TRAJ_A6/$tnome difere da do S6: o A6 gerou a SIMULADA (./a6.sh trajetoria $tnome repõe)" ;;
-      SEM_S6) registrar T-A6T FALHOU "A6 pegou a trajetória do S6 real" "o S6 respondeu $rref, mas $TRAJ_S6/$tnome não está no volume" ;;
-      *) registrar T-A6T FALHOU "A6 pegou a trajetória do S6 real" "$TRAJ_A6/$tnome não existe no $A6_CONTAINER em 20 s" ;;
-    esac
-  else registrar T-A6T FALHOU "A6 pegou a trajetória do S6 real" "sem resposta do S6 para conferir"; fi
+  elif grep 'S6 -> A6: REPLY DE SÍNTESE' "$pasta/a6.log" >/dev/null; then
+    registrar T-A6R PASSOU "A6 consumiu a resposta do S6 real" "'S6 -> A6: REPLY DE SÍNTESE' no log do A6 (histórico não lido)"
+  else registrar T-A6R FALHOU "A6 consumiu a resposta do S6 real" "nem no histórico nem no log do A6"; fi
+  # A trajetória chega ao A6? O 534db9c não assina $TOPICO_TRAJ: AVISO até a APL-2 atualizar.
+  if (( h_traj > 0 )); then
+    registrar T-A6T PASSOU "A6 recebeu a trajetória do S6 real" "trajectory_id $rref no histórico do A6"
+  elif [[ -z "$rref" || "$rref" == - ]]; then registrar T-A6T FALHOU "A6 recebeu a trajetória do S6 real" "sem resposta do S6 para conferir"
+  else registrar T-A6T AVISO "A6 recebeu a trajetória do S6 real" "o A6 ${A6_REF:0:7} não assina $TOPICO_TRAJ (S6 d06db83; espera a atualização da APL-2). Para pô-la no A6: ./a6.sh trajetoria $rref"; fi
   if [[ -n "$rref" && "$rref" != - && "$tela_ref" == "$rref" ]]; then
     registrar T-A6M PASSOU "a tela mostra a trajetória do S6 real" "$tela_ref"
   else registrar T-A6M AVISO "a tela mostra a trajetória do S6 real" "a tela usou o S6 SIMULADO do A6 (${tela_ref:-?}); real: ${rref:-?} (defeito do A6)"; fi

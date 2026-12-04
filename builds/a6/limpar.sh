@@ -3,7 +3,7 @@
 #
 #   ./limpar.sh                    containers e rede da build; volumes ficam
 #   ./limpar.sh --imagens          também as imagens da build (ods-a6, ods-s6) e o cache de build
-#   ./limpar.sh --dados            também os volumes (trajetórias do S6, cópias dos vídeos); pede que você digite "a6"
+#   ./limpar.sh --dados            também os volumes (cópias dos vídeos); pede que você digite "a6"
 #   ./limpar.sh --codigo           também os clones em SRC_DIR que nenhuma outra build usa (a6, s6)
 #   ./limpar.sh --tudo             as três opções acima
 #
@@ -14,7 +14,8 @@ APP=a6
 SEGREDOS=()
 
 lembrete_backup() {
-  echo "  As trajetórias do S6 são regeneráveis (o S6 as refaz a cada pedido); não há banco nesta build."
+  echo "  Não há banco nesta build; as trajetórias do S6 vão pelo Kafka desde o S6 d06db83."
+  echo "  O volume antigo ods-a6_s6-trajetorias (S6 6cac9d6) não é mais usado: docker volume rm ods-a6_s6-trajetorias"
   echo "  O volume a6-videos só tem cópias dos vídeos da placa (o one-shot a6-videos as refaz na subida)."
 }
 

@@ -10,13 +10,13 @@ p4-sim ──INV2.mp4 (memória compartilhada P4R1)──> i4 ──ods.i4.sign 
    (build inf_i4)                                (inf_i4)                                    │  ▲
                                                            ods.s6.synthesis.command ─────────┘  │
                                                    s6 ──── ods.s6.synthesis.reply ──────────────┘
-                                                (build a6)
+                                                (build a6) └── ods.s6.synthesis.trajectory (S6 d06db83; o A6 534db9c não assina)
 ```
 
 | Componente | Repositório e commit | Onde | Observação |
 |---|---|---|---|
 | A6 (APL-2) | `a6` `main` `534db9c` (04/12; antes `bc08735`, `f9bd2d8`) | `builds/a6` | Dockerfile da equipe, `--no-mock`, porta 8086 |
-| S6 (INV-2) | `s6` `main` `6cac9d6` (03/12) | `builds/a6` | Dockerfile da equipe; grupo `S6-synthesis-jetson` |
+| S6 (INV-2) | `s6` `main` `d06db83` (04/12; antes `6cac9d6`) | `builds/a6` | Dockerfile da equipe; grupo `S6-synthesis-jetson`; trajetória pelo Kafka |
 | I4 (INV-2) | `i4` `main` `d003f95` (03/12) | `builds/inf_i4` | imagem do P3 (`pyarrow==17.0.0`), modelo geral, `--expr-rules padrao` |
 | P4 | simulado pelo P3 | `builds/inf_i4` | `p4_video_sim.py`, toca o `INV2.mp4` quando pedido |
 
@@ -93,42 +93,52 @@ Rodar do worktree **`/opt/ods/p3-main`**, só com os scripts da build (sem `./od
 | T-GRP | PASSOU | grupos `A6-libras-correcao` e `S6-synthesis-jetson` com consumidor no broker |
 | T-A6S | PASSOU | o pedido de tradução gerou um `ods.s6.synthesis.command` do A6, válido pelo validador da INV-2 |
 | T-S6 | PASSOU | o S6 real respondeu com `correlation_id` do comando, `status OK`, envelope válido |
-| T-A6R | PASSOU | o A6 consumiu a resposta do S6 real (aparece no log) |
+| T-S6J | PASSOU | o S6 publicou a trajetória em `ods.s6.synthesis.trajectory` com o `trajectory_id` da resposta, envelope `EV-SERVICO` válido, `frame_count` = quadros = o da resposta |
+| T-A6R | PASSOU | o A6 consumiu a resposta do S6 real (`correlation_id` no histórico do A6, `/app/mensagens_recebidas_kafka/historico_kafka.jsonl`) |
+| **T-A6T** | **AVISO** | **a trajetória do S6 real não chega ao A6:** o A6 `534db9c` não assina `ods.s6.synthesis.trajectory` (espera a atualização da APL-2; PASSOU quando o `trajectory_id` aparecer no histórico do A6) |
 | **T-A6M** | **AVISO** | **a tela usa a trajetória do S6 simulado do A6, não a do S6 real** (defeito do A6, abaixo) |
 | T-P4S | PASSOU | o P4 simulado tocou o `INV2.mp4` até o fim (104 quadros + 90 pretos de cauda) |
 | T-I4 | PASSOU | o I4 publicou `ods.i4.sign` durante o vídeo |
 | T-A6I | PASSOU | o A6 recebeu os sinais (`I4 -> A6` no log) |
 | T-A6D | PASSOU | o A6 não descartou nenhuma mensagem |
 | T-QW | PASSOU ou AVISO | frase em português pela API Qwen3 (precisa de internet na placa) |
+| T-A6V | PASSOU | a tela do A6 serve o vídeo `A6_VIDEO_PATH` |
+| T-A6P | AVISO com o P4 simulado | a tela sincronizada pela sessão do P4 real (o simulado não publica `ods.session.started`) |
+
+Esperado com o S6 `d06db83`, o A6 `534db9c` e o P4 simulado: **PASSOU 13, FALHOU 0, AVISO 3** (T-A6M, T-A6T, T-A6P;
+T-QW pode ser um 4º AVISO sem internet).
 
 O texto dos sinais não é conferido: a INV-2 diz que o modelo geral acerta pouco ao vivo.
 
-## Trajetórias do S6 no A6 e nomes dos containers (A6 `534db9c`, 04/12/2026; ainda não rodado na placa)
+## Trajetórias do S6 pelo Kafka (S6 `d06db83`, 04/12/2026; ainda não rodado na placa)
 
-O A6 `534db9c` copia a trajetória de cada `ods.s6.synthesis.reply` para `/app/avatar/entry/` (`buscar_trajetoria`,
-em `avatar/servico_avatar.py`). Ordem: pasta `S6_TRAJECTORY_DIR` → HTTP (`S6_TRAJECTORY_BASE_URL`) →
-`docker cp S6_CONTAINER:<pasta>/<arquivo>`. Se nada der certo, **gera uma trajetória simulada no lugar, sem erro**.
+O S6 `d06db83` não grava mais a trajetória em arquivo: publica cada uma como **evento** em
+`ods.s6.synthesis.trajectory` (perfil `EV-SERVICO`: `captured_at` = `published_at` do comando, `session_id` = o do
+comando ou o `message_id` dele, `sequence`), com o payload `trajectory_id`, `fps`, `frame_count`, `coordinates` e
+`frames` (cada um com `frame_index`). A resposta (`ods.s6.synthesis.reply`) traz o **`trajectory_id`** no lugar do
+`trajectory_ref`. Saíram o `--trajectory-dir` e o volume.
 
-- **Nomes fixos:** `A6_CONTAINER=ods-a6` e `S6_CONTAINER=ods-s6` no `a6.env` (`container_name` no compose). O `.env`
-  da APL-2 traz o nome da **imagem** (`ods-s6:<commit>`), que o `docker cp` não aceita; o código tenta antes o que vem
-  antes do `:`, que agora é o nome do container.
-- **O `docker cp` de dentro do A6 não roda:** a imagem não tem o cliente `docker`, e montar o socket do Docker daria
-  ao servidor web (porta 8086) o controle da placa. Em vez disso, o volume `s6-trajetorias` também é montado no A6
-  (só leitura, `/data/trajectories`) com `S6_TRAJECTORY_DIR=/data/trajectories`: o passo 1 acha o arquivo real.
-- **Cópia em dois passos pela placa** (o fluxo com os nomes dos containers), para repor uma trajetória que o A6
-  trocou pela simulada:
+- **Na build:** sem o volume `s6-trajetorias` e sem o `S6_TRAJECTORY_DIR` no A6. O `kafka-topicos` cria
+  `ods.s6.synthesis.trajectory` com `max.message.bytes` 5 MB (configuração só desse tópico): uma trajetória de 257
+  quadros tem ~1 MB em JSON e ~300 KB em gzip; o S6 produz com até 5 MB, e o padrão do broker é ~1 MB. O volume
+  antigo `ods-a6_s6-trajetorias` fica órfão na placa: `docker volume rm ods-a6_s6-trajetorias`.
+- **No A6 `534db9c`:** ele procura o `trajectory_ref` na resposta (`servidor_a6.py`, `res.get("trajectory_ref")`);
+  sem ele, não chama o `buscar_trajetoria` (nem gera a simulada) e o log mostra `Trajetória: None`. E ele não assina
+  o tópico novo. Até a APL-2 atualizar (o usuário avisou que vem), **a trajetória real não chega ao A6** (T-A6T AVISO).
+  A tela continua com o S6 simulado interno (T-A6M).
+- **Nomes fixos dos containers** (`A6_CONTAINER=ods-a6`, `S6_CONTAINER=ods-s6`) continuam: `./a6.sh trajetoria` usa
+  o do A6.
 
   ```bash
-  ./a6.sh trajetoria                    # a última que o S6 gravou
-  ./a6.sh trajetoria s6://trajectories/<arquivo>.json
-  # = docker cp ods-s6:/data/trajectories/<arquivo> <temp>
-  #   docker cp <temp>/<arquivo> ods-a6:/app/avatar/entry/<arquivo>
+  ./a6.sh trajetoria          # a última trajetória do Kafka
+  ./a6.sh trajetoria <ID>     # a de um trajectory_id (entre as 50 últimas do tópico)
+  # = lê o evento do Kafka, grava o payload em <temp>/<ID>.json
+  #   docker cp <temp>/<ID>.json ods-a6:/app/avatar/entry/<ID>.json
   ```
 
-- **Teste:** o **T-A6T** confere se `/app/avatar/entry/<arquivo>` no A6 é igual ao do S6 (PASSOU), se é a simulada
-  (FALHOU, DIFERENTE) ou se não apareceu em 20 s.
-- **Sem Blender na imagem:** depois de copiar, o A6 procuraria o Python do Blender em `.venv/`/`envs/` para gerar o
-  `.glb`; essas pastas saem pelo `.dockerignore`, então o `.glb` não é gerado na placa.
+- **Teste:** T-S6J (o evento existe, casa com a resposta e passa no `validate_message(..., profile="EV-SERVICO")` da
+  INV-2, dentro da imagem do S6) e T-A6T (o `trajectory_id` aparece no histórico do que o A6 recebe).
+- **Sem Blender na imagem** do A6: o `.glb` não é gerado na placa (as pastas `.venv/`/`envs/` saem pelo `.dockerignore`).
 
 ## Vídeo da tela e P4 real (04/12/2026; ainda não rodado na placa)
 

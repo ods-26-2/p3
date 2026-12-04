@@ -20,11 +20,12 @@ Confira: `a6` e `s6` com `running`, e a base `inf_i4` (`i4`, `p4-sim`) de pé.
 ./a6.sh traduzir "bom dia"       # português → Libras: o A6 manda o pedido ao S6
 ./a6.sh video                    # vídeos copiados para o A6 (/videos) e o que a tela toca (A6_VIDEO_PATH)
 ./a6.sh video outro.mp4          # copia outro vídeo da pasta da SIS-2 (ou um caminho na placa) para /videos
-./a6.sh trajetoria               # repõe no A6 a última trajetória do S6 (docker cp ods-s6 → temp → ods-a6)
+./a6.sh trajetoria               # lê a última trajetória do S6 no Kafka e a copia para o A6 (docker cp → ods-a6)
 ```
 
-Containers com nome fixo: `ods-a6` e `ods-s6` (`A6_CONTAINER`, `S6_CONTAINER` no `a6.env`). O A6 lê as trajetórias
-do S6 pelo volume compartilhado; se não achar uma, ele gera uma **simulada** no lugar (o `./a6.sh testar` acusa no T-A6T).
+Containers com nome fixo: `ods-a6` e `ods-s6` (`A6_CONTAINER`, `S6_CONTAINER` no `a6.env`). Desde o S6 `d06db83`, a
+trajetória vai pelo Kafka (`ods.s6.synthesis.trajectory`); o A6 `534db9c` ainda não assina esse tópico, então ela
+não chega a ele sozinha (o `./a6.sh testar` avisa no T-A6T) até a APL-2 atualizar o A6.
 
 **Com o P4 real da SIS-2** (`I4_FONTE=p4` na `inf_i4`): `./a6.sh p4 iniciar` toca o `INV2.mp4` em laço e a tela do
 A6 sincroniza pela sessão dele; `./a6.sh p4 parar` para (em laço, chegam sinais sem parar). Guia: `validacao/a6/GUIA-BUILD-A6.md`.
@@ -43,7 +44,8 @@ A6 sincroniza pela sessão dele; `./a6.sh p4 parar` para (em laço, chegam sinai
 ./a6.sh repos           # testes das equipes (S6, A6, I4) → resultados/repos-a6-*.txt
 ```
 
-Esperado no `testar`: **PASSOU 11, FALHOU 0, AVISO 1** (última vez: 03/12). O AVISO é o da tela com o S6 simulado.
+Esperado no `testar` (S6 `d06db83`, P4 simulado): **PASSOU 13, FALHOU 0, AVISO 3**: a tela com o S6 simulado
+(T-A6M), a trajetória que o A6 ainda não recebe (T-A6T) e a sessão do P4 real (T-A6P). Última execução: 11/0/1 em 03/12.
 
 ## Problemas comuns
 

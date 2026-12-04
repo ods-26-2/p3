@@ -16,17 +16,16 @@
 #   a6   tradutor (APL-2): servidor web (porta A6_PORTA) + Kafka. Consome ods.i4.sign, ods.i4.facial_marker,
 #        ods.s6.synthesis.reply, ods.i4.lexicon_capture.reply; publica ods.s6.synthesis.command.
 #        Dockerfile da própria APL-2, com --no-mock (sem o S6/I4 simulado respondendo no Kafka).
-#   s6   síntese de Libras (INV-2), repositório próprio desde 03/12: atende ods.s6.synthesis.command e
-#        responde ods.s6.synthesis.reply (trajetória gravada no volume s6-trajetorias). Dockerfile da INV-2.
+#   s6   síntese de Libras (INV-2), repositório próprio desde 03/12: atende ods.s6.synthesis.command,
+#        publica a trajetória (KEYPOINT_SEQUENCE) como evento em ods.s6.synthesis.trajectory e responde
+#        ods.s6.synthesis.reply com o trajectory_id dela. Dockerfile da INV-2.
 #
-#   Trajetórias do S6 -> A6 (534db9c, 04/12/2026): o A6 copia a trajetória de cada ods.s6.synthesis.reply
-#        para /app/avatar/entry/ (buscar_trajetoria). Ele tenta, nesta ordem, a pasta S6_TRAJECTORY_DIR, um
-#        endereço HTTP e "docker cp S6_CONTAINER:…"; se nada der certo, GERA UMA TRAJETÓRIA SIMULADA no lugar,
-#        sem erro. O "docker cp" de dentro do A6 não funciona aqui (a imagem não tem o cliente docker e o
-#        socket do Docker não é montado: daria ao servidor web da porta A6_PORTA controle da placa). Por
-#        isso o volume s6-trajetorias também é montado no A6, só leitura, em /data/trajectories, com
-#        S6_TRAJECTORY_DIR apontando para ele: o passo 1 acha o arquivo real. Os containers têm nomes fixos
-#        (A6_CONTAINER, S6_CONTAINER) para a cópia em dois passos pela placa: ./a6.sh trajetoria.
+#   Trajetórias do S6 -> A6 (S6 d06db83, 04/12/2026): o S6 não grava mais arquivo (saiu o --trajectory-dir
+#        e o volume s6-trajetorias); a trajetória vai inteira pelo Kafka (gzip; ~300 KB para 257 quadros).
+#        O A6 534db9c ainda espera o trajectory_ref (arquivo) e não assina o tópico novo: até a APL-2
+#        atualizar, ele não pega a trajetória real (o ./a6.sh testar avisa no T-A6T). Os containers seguem
+#        com nomes fixos (A6_CONTAINER, S6_CONTAINER): ./a6.sh trajetoria lê o evento do Kafka e o põe no
+#        A6 com "docker cp".
 #
 # Mínimo pelo código: o A6 (534db9c) não consome I5, P5 nem S4; a 6c os lista, mas ficam de fora.
 #
@@ -51,6 +50,11 @@ services:
     # Cria, se ainda não existirem, os tópicos de A6 <-> S6 no Kafka da build (os do I4 são da inf_i4).
     # ods.session.started: o A6 bc08735 o assina (sincronia do vídeo da tela); ninguém desta cadeia o
     # publica hoje (o P4 simulado não), mas sem o tópico o consumidor do A6 registra erro de tópico.
+    # ods.s6.synthesis.trajectory (S6 d06db83): a trajetória inteira numa mensagem. O limite padrão do
+    # broker é ~1 MB (comprimido); o S6 produz com message.max.bytes 5 MB, e uma frase longa passaria de
+    # 1 MB. Por isso o tópico tem max.message.bytes 5242880 (configuração SÓ deste tópico; o broker da
+    # turma não muda). O S6 também cria o tópico na partida, sem esse ajuste: o kafka-topicos roda antes
+    # e, se o tópico já existir, só acerta a configuração dele.
     image: confluentinc/cp-kafka:latest
     restart: "no"
     entrypoint: ["sh", "-c"]
@@ -61,6 +65,11 @@ services:
           kafka-topics --bootstrap-server ${KAFKA_BROKER:?defina KAFKA_BROKER} --create --if-not-exists \
             --topic $$t --partitions 1 --replication-factor 1 || exit 1
         done
+        t=ods.s6.synthesis.trajectory
+        kafka-topics --bootstrap-server ${KAFKA_BROKER} --create --if-not-exists --topic $$t \
+          --partitions 1 --replication-factor 1 --config max.message.bytes=5242880 || exit 1
+        kafka-configs --bootstrap-server ${KAFKA_BROKER} --alter --entity-type topics --entity-name $$t \
+          --add-config max.message.bytes=5242880 || exit 1
 
   s6:
     <<: *log
@@ -70,21 +79,17 @@ services:
       args:
         REQS: requirements-s6.txt
     image: ods-s6:${S6_REF:?fixe o commit do s6}
-    # Nome fixo: o "docker cp" de ./a6.sh trajetoria (e o que o A6 tentaria) usa o S6_CONTAINER
+    # Nome fixo (S6_CONTAINER, o que o A6 tentaria no "docker cp"; docker exec/logs do ./a6.sh)
     container_name: ${S6_CONTAINER:?defina S6_CONTAINER}
     restart: unless-stopped
     # O comando do compose da INV-2, com o grupo da placa
     command: ["python", "-u", "bus_service.py",
               "--lexicon-dir", "lexicon_parquet",
-              "--trajectory-dir", "/data/trajectories",
               "--lexicon-version", "${S6_LEXICON_VERSION:-lexicon-a6-1.3}",
               "--group-id", "${S6_GROUP_ID:-S6-synthesis-jetson}"]
     environment:
       ODS_KAFKA_BOOTSTRAP: ${KAFKA_BROKER}
       PYTHONUNBUFFERED: "1"
-    volumes:
-      # Trajetórias (s6://trajectories/<arquivo>); o A6 as lê pelo mesmo volume (ver o cabeçalho)
-      - s6-trajetorias:/data/trajectories
     depends_on:
       kafka-topicos: { condition: service_completed_successfully }
 
@@ -110,8 +115,6 @@ services:
       QWEN3_TIMEOUT: "60"
       # Vídeo da tela (caminho DENTRO do container; o servidor_a6.py aceita caminho absoluto)
       A6_VIDEO_PATH: ${A6_VIDEO_PATH:-/videos/INV2.mp4}
-      # Trajetórias do S6 (buscar_trajetoria): o passo 1 lê a pasta do volume compartilhado
-      S6_TRAJECTORY_DIR: /data/trajectories
       # Nomes dos containers (o .env da APL-2 não entra na imagem: passam por aqui). O A6 só usaria o
       # S6_CONTAINER no "docker cp" (passo 3), que não roda dentro do container (sem cliente docker)
       S6_CONTAINER: ${S6_CONTAINER}
@@ -119,8 +122,6 @@ services:
     volumes:
       # Cópias dos vídeos da placa (a6-videos e ./a6.sh video); o A6 só lê
       - a6-videos:/videos:ro
-      # Trajetórias que o S6 grava (o mesmo volume do s6), só leitura
-      - s6-trajetorias:/data/trajectories:ro
     ports:
       - "${A6_PORTA:-8086}:8080"
     depends_on:
@@ -158,5 +159,4 @@ services:
       - a6-videos:/videos
 
 volumes:
-  s6-trajetorias:
   a6-videos:
