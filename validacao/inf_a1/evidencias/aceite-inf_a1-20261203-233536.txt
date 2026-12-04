@@ -1,0 +1,18 @@
+Teste de aceitação da build inf_a1 — 2026-12-03 23:39:33 — ods-pc
+Kafka: 34.66.235.91:9093 · I8 02f41dc (composition-sprint4-001) · A1 276cd43 · tópico ods.i8.piece_analysis · desde 2026-12-04T02:35:36Z
+Sessão do I1: e87e08be-7b09-4f13-ad50-f2b284cd5bce (VER1, /videos-p3/VER1-i8.mp4, source_id VER1-esteira, 240 quadros)
+
+T-I8C  PASSOU  I8 contínuo, sem reinício                    running; RestartCount 0; servico_iniciado com composition-sprint4-001
+T-I1   PASSOU  I1 VER1: peças no vídeo do I8                240 mensagens, 467 detecções de peca em 240 quadros; encerrada (max_frames_reached) | quadros publicados: 240 | 3.47s (69.1 fps) | decode=4.7ms pre=4.3ms infer=8.8ms pub=1.2ms | fila restante: vazia
+T-I8   PASSOU  I8 eventos da sessão (ods.i8.piece_analysis)  467 eventos (467 detecções; log: 467 publicados, 0 descartados)
+T-C1   PASSOU  contrato pelo validador do A1 (consumidor)     467 de 467 válidos (ods.i8.piece_analysis/1.0; composition-sprint4-001)
+T-I8R  PASSOU  resultados (gabarito: 3 conformes, 4 defeito)  CONFORMING=224,NON_CONFORMING=225,UNCERTAIN=18; defeitos: FURADO_AMASSADO=225
+T-I8L  PASSOU  latência I1 → I8 (broker)                   p50 65046 ms, p95 122984 ms, máx 129462 ms (467 eventos); captura→publicação p50 65076 ms, p95 123015 ms; 3.5 eventos/s; I8 terminou 129462 ms depois do I1
+T-I8B  PASSOU  benchmark do I8 por peça (CPU da placa)       total p50 116.3 ms, p95 117.7 ms; extração média 109.9 ms (30 repetições)
+
+Mensagens por tópico, todas as origens (antes → depois):
+  ods.i1.command                              28397 →    28398
+  ods.i1.detections                          131095 →   131335
+  ods.i8.piece_analysis                         274 →      741
+
+Resumo: PASSOU 7, FALHOU 0, AVISO 0
