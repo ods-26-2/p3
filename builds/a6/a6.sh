@@ -169,6 +169,30 @@ nome_trajetoria() {   # "s6://trajectories/traj_x.json" -> "traj_x.json" (recusa
   echo "$n"
 }
 
+# Os containers de pé são os desta versão da build? (nome fixo e imagem do commit do a6.env). Um
+# "git checkout" novo sem "./a6.sh subir" deixa rodando os antigos (nomes ods-a6-a6-1/ods-a6-s6-1, outra
+# imagem): o teste acharia os containers pelos rótulos, mas o "docker cp"/"docker exec" pelo nome falharia.
+# Imprime um problema por linha; nada = tudo certo.
+containers_desatualizados() {
+  local svc nome img c real_nome real_img
+  for svc in a6 s6; do
+    if [[ $svc == a6 ]]; then nome=$A6_CONTAINER; img="ods-a6:$A6_REF"; else nome=$S6_CONTAINER; img="ods-s6:$S6_REF"; fi
+    c=$(container_de "$PROJETO" "$svc")
+    [[ -n "$c" ]] || { echo "$svc: nenhum container"; continue; }
+    real_nome=$(docker inspect -f '{{.Name}}' "$c"); real_nome=${real_nome#/}
+    real_img=$(docker inspect -f '{{.Config.Image}}' "$c")
+    [[ "$real_nome" == "$nome" ]] || echo "$svc: o container se chama $real_nome (esperado $nome)"
+    [[ "$real_img" == "$img" ]] || echo "$svc: roda a imagem ${real_img:0:20}… (esperada ${img:0:20}…)"
+  done
+}
+
+exigir_containers_atuais() {
+  local p; p=$(containers_desatualizados)
+  [[ -z "$p" ]] || erro "os containers de pé não são os desta versão da build:
+$(sed 's/^/  /' <<<"$p")
+  Rode ./a6.sh subir (constrói o que falta e recria o A6 e o S6 com os nomes ${A6_CONTAINER}/${S6_CONTAINER})."
+}
+
 # A cópia em dois passos pela placa (o "docker cp" do A6 534db9c não roda dentro do container dele):
 #   docker cp $S6_CONTAINER:$TRAJ_S6/<arquivo> <pasta temporária>
 #   docker cp <pasta temporária>/<arquivo> $A6_CONTAINER:$TRAJ_A6/<arquivo>
@@ -177,6 +201,7 @@ nome_trajetoria() {   # "s6://trajectories/traj_x.json" -> "traj_x.json" (recusa
 trajetoria() {   # trajetoria [REF]
   local nome tmp
   rodando "$PROJETO" s6 && rodando "$PROJETO" a6 || erro "o S6 e o A6 precisam estar de pé: ./a6.sh subir"
+  exigir_containers_atuais
   if [[ -n "${1:-}" ]]; then nome=$(nome_trajetoria "$1") || erro "trajectory_ref inválido: '$1'"
   else
     nome=$(docker exec "$S6_CONTAINER" sh -c "ls -t '$TRAJ_S6' | head -1") || erro "não consegui listar $TRAJ_S6 no $S6_CONTAINER"
@@ -304,6 +329,7 @@ registrar() { RES+=("$1|$2|$3|$4"); }
 testar() {
   etapa "Conferindo"
   aceite_conferir a6 s6
+  exigir_containers_atuais
   checar_broker_base
   base_de_pe || erro "a $BASE (I4 + P4 simulado) não está de pé: ./a6.sh subir"
   local c6 cs ci cp
@@ -635,6 +661,8 @@ repos() {
 # ---------------------------------------------------------------- estado
 
 status() {
+  local desat; desat=$(containers_desatualizados 2>/dev/null || true)
+  [[ -z "$desat" ]] || { aviso "containers de outra versão da build (rode ./a6.sh subir):"; sed 's/^/    /' <<<"$desat"; echo; }
   dc ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'
   echo
   local c

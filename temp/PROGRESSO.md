@@ -943,3 +943,14 @@
 - Validado (notebook): bash -n, shellcheck sem avisos novos, YAML; nome_trajetoria e trajetoria_no_a6 com arquivos de teste (IGUAL/DIFERENTE/FALTA/SEM_S6, recusa ../ e oculto).
 - Próximo (placa): commit/push; ./a6.sh subir (recria a6 e s6 com os nomes novos; imagem ods-a6:534db9c); ./a6.sh testar (T-A6T PASSOU esperado); remover ods-a6:bc08735; prune; fstrim.
 
+### 2026-12-04 — Trajetória "não lida adequadamente" (análise)
+- Usuário: o arquivo da trajetória não está sendo lido adequadamente (sem saída da placa).
+- Código A6 534db9c: translate_pt_to_libras publica o comando ao S6 real e, na mesma chamada, gera a resposta pelo mock (MockS6AndI4Service, trajectory_dir = avatar/entry), lê os frames do traj_*.json do mock e devolve à tela. A reply real chega depois (Kafka) → _handle_s6_reply_trajectory → buscar_trajetoria copia <hex12>.json para avatar/entry (testado aqui com a função real do A6: copia) → só o Blender (ausente) leria. A tela nunca lê o arquivo real. Sem contorno sem editar o código.
+- Registrado: journal, CLAUDE.md (pendência APL-2). Pedido ao usuário: saída da placa para confirmar (ls do entry, log do A6).
+
+
+### 2026-12-04 — a6 testar na placa (09:35): containers antigos
+- Saída do usuário: T-A6T FALHOU (entry/fca5de0d33d4.json não existe no ods-a6), T-A6V FALHOU (vídeo '-', HTTP 000), "No such container: ods-a6/ods-s6". O resto passou (S6 real respondeu, 257 quadros; I4 → A6; Qwen3).
+- Causa: o p3-main foi atualizado, mas o ./a6.sh subir não rodou: seguem os containers antigos (nomes padrão ods-a6-*-1, sem /videos nem o volume do S6, imagem anterior). O teste acha por rótulo; docker exec/cp pelo nome falham. O cabeçalho "A6 534db9c" vem do a6.env.
+- Feito: a6.sh containers_desatualizados/exigir_containers_atuais (nome fixo + imagem do commit) no testar, no trajetoria e aviso no status. bash -n, shellcheck, teste com docker falso.
+- Próximo: na placa, ./a6.sh subir e ./a6.sh testar. A análise anterior (tela lê o S6 simulado) continua valendo: T-A6M AVISO.

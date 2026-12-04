@@ -45,6 +45,15 @@ cada pedido** (o mais novo em cima em cada seção).
 
 ## 2. Pedidos do usuário (mais recentes primeiro)
 
+- **04/12 — "O arquivo da trajetória não está sendo lido adequadamente" (análise, sem mudanças).** Causa no
+  código do A6 `534db9c`: a tela (`translate_pt_to_libras`, `servidor_a6.py` 197–211) monta a resposta com o S6
+  **simulado** (`mock_service.handle_s6_synthesis_command`), que grava uma trajetória falsa `traj_*.json` em
+  `/app/avatar/entry/`, e lê os quadros **desse** arquivo, na hora, antes de o S6 real responder. A trajetória real
+  (`<hex12>.json`) chega depois pelo Kafka e é copiada para a mesma pasta pelo `buscar_trajetoria` (conferido
+  rodando a função do A6 com uma pasta no papel do volume: copia certo), mas nada da tela a lê; só o Blender a
+  usaria (gera o `.glb`), e ele não está na imagem (`.dockerignore` tira `envs/`/`.venv/`). Sem contorno sem editar
+  o código: recado à APL-2 (esperar o `ods.s6.synthesis.reply` pelo `correlation_id`, ler os quadros do arquivo real
+  e só cair no simulado depois de um prazo).
 - **04/12 — A6 `534db9c` e nomes dos containers.** O A6 novo copia a trajetória do S6 a cada resposta
   (pasta `S6_TRAJECTORY_DIR` → HTTP → `docker cp S6_CONTAINER:…`; se nada der certo, gera uma **simulada** no lugar).
   O `.env` da APL-2 traz `A6_CONTAINER`/`S6_CONTAINER` com o nome da imagem. Feito: `A6_REF` `534db9c`; containers
