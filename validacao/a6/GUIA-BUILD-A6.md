@@ -15,7 +15,7 @@ p4-sim ──INV2.mp4 (memória compartilhada P4R1)──> i4 ──ods.i4.sign 
 
 | Componente | Repositório e commit | Onde | Observação |
 |---|---|---|---|
-| A6 (APL-2) | `a6` `main` `f9bd2d8` (01/12) | `builds/a6` | Dockerfile da equipe, `--no-mock`, porta 8086 |
+| A6 (APL-2) | `a6` `main` `bc08735` (03/12; antes `f9bd2d8`) | `builds/a6` | Dockerfile da equipe, `--no-mock`, porta 8086 |
 | S6 (INV-2) | `s6` `main` `6cac9d6` (03/12) | `builds/a6` | Dockerfile da equipe; grupo `S6-synthesis-jetson` |
 | I4 (INV-2) | `i4` `main` `d003f95` (03/12) | `builds/inf_i4` | imagem do P3 (`pyarrow==17.0.0`), modelo geral, `--expr-rules padrao` |
 | P4 | simulado pelo P3 | `builds/inf_i4` | `p4_video_sim.py`, toca o `INV2.mp4` quando pedido |

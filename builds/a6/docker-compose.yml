@@ -12,7 +12,7 @@
 #   s6   síntese de Libras (INV-2), repositório próprio desde 03/12: atende ods.s6.synthesis.command e
 #        responde ods.s6.synthesis.reply (trajetória gravada no volume s6-trajetorias). Dockerfile da INV-2.
 #
-# Mínimo pelo código: o A6 (f9bd2d8) não consome I5, P5 nem S4; a 6c os lista, mas ficam de fora.
+# Mínimo pelo código: o A6 (bc08735) não consome I5, P5 nem S4; a 6c os lista, mas ficam de fora.
 #
 # Limitações conhecidas (defeitos das equipes, sem contorno possível sem editar o código):
 #   - A TELA DO A6 MOSTRA A RESPOSTA DO S6 SIMULADO INTERNO: translate_pt_to_libras (servidor_a6.py) publica
@@ -33,13 +33,15 @@ services:
 
   kafka-topicos:
     # Cria, se ainda não existirem, os tópicos de A6 <-> S6 no Kafka da build (os do I4 são da inf_i4).
+    # ods.session.started: o A6 bc08735 o assina (sincronia do vídeo da tela); ninguém desta cadeia o
+    # publica hoje (o P4 simulado não), mas sem o tópico o consumidor do A6 registra erro de tópico.
     image: confluentinc/cp-kafka:latest
     restart: "no"
     entrypoint: ["sh", "-c"]
     command:
       - |
         for t in ods.s6.synthesis.command ods.s6.synthesis.reply \
-                 ods.i4.lexicon_capture.command ods.i4.lexicon_capture.reply; do
+                 ods.i4.lexicon_capture.command ods.i4.lexicon_capture.reply ods.session.started; do
           kafka-topics --bootstrap-server ${KAFKA_BROKER:?defina KAFKA_BROKER} --create --if-not-exists \
             --topic $$t --partitions 1 --replication-factor 1 || exit 1
         done
@@ -83,8 +85,8 @@ services:
       # Vazios: o A6 usa os valores do próprio código (a6.secrets.env.exemplo)
       QWEN3_API_URL: ${QWEN3_API_URL:-}
       QWEN3_API_KEY: ${QWEN3_API_KEY:-}
-      # A chamada ao Qwen3 é feita dentro do laço do consumidor: o padrão do código (270 s) seguraria os
-      # sinais do I4 se a API travar. 60 s é o valor do .env da própria APL-2.
+      # Até o f9bd2d8 a chamada ao Qwen3 era feita dentro do laço do consumidor; no bc08735 ela roda numa
+      # thread ao fechar a frase. 60 s (o .env da própria APL-2) segue limitando cada chamada.
       QWEN3_TIMEOUT: "60"
     ports:
       - "${A6_PORTA:-8086}:8080"

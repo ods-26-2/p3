@@ -366,7 +366,7 @@ testar() {
 #   S6 (s6 6cac9d6): nenhum teste no repositório. Os testes unitários do S6 ficaram no repositório
 #      do I4 (tests/test_s6_*.py, de quando o S6 morava lá) e importam o pacote "s6": aqui rodam
 #      contra o clone do s6, montado como pacote, dentro da imagem do S6 (sem editar nada).
-#   A6 (a6 f9bd2d8): sem testes unitários. O testar_com_s6.py da APL-2 é teste de INTEGRAÇÃO: manda
+#   A6 (a6 bc08735): sem testes unitários. O testar_com_s6.py da APL-2 é teste de INTEGRAÇÃO: manda
 #      um comando ao S6 real pelo Kafka e espera a resposta; sai sempre com 0, então o resultado vem
 #      da saída. Roda na imagem do A6 (o script não está nela: vai montado do clone).
 #   I4 (i4, inf_i4): suíte tests/ da INV-2, pelo ../inf_i4/inf_i4.sh repos.
