@@ -50,9 +50,36 @@ services:
     # Modo arquivo: o I8 lê o N-ésimo quadro do mesmo vídeo que o I1 recebeu (o I1 numera os quadros do
     # arquivo pelo índice absoluto, como o I8). Por isso o filtro I8_SOURCE_ID: detecção de outro vídeo
     # recortaria o quadro errado.
+    # CONTORNO (04/12/2026): o Dockerfile.servico da VER-1 copiado aqui SEM OUTRA MUDANÇA, mais uma
+    # linha que atualiza o pip do venv. O pip do Debian bookworm (23.0.1) descarta o typing_extensions do
+    # índice do PyTorch ("inconsistent Name": typing-extensions × typing_extensions), cai no código-fonte
+    # e não acha o flit_core lá: o build parou na placa (04/12). Reproduzido no notebook; com o pip 26.3 o
+    # mesmo índice resolve torch 2.15.0+cpu e torchvision 0.29.2+cpu para aarch64/Python 3.11.
+    # Desfazer: voltar a "dockerfile: Dockerfile.servico" quando a VER-1 atualizar o pip na receita dela.
     build:
       context: ${SRC_DIR}/i8
-      dockerfile: Dockerfile.servico
+      dockerfile_inline: |
+        FROM debian:bookworm-slim
+        ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+            PYTHONPATH=/repo VIRTUAL_ENV=/opt/venv PATH=/opt/venv/bin:$$PATH \
+            TORCH_HOME=/opt/torch OMP_NUM_THREADS=2 MKL_NUM_THREADS=2
+        RUN apt-get update && apt-get install -y --no-install-recommends \
+                python3 python3-venv python3-gi gir1.2-gstreamer-1.0 \
+                gstreamer1.0-plugins-base gstreamer1.0-plugins-bad \
+            && rm -rf /var/lib/apt/lists/* \
+            && python3 -m venv --system-site-packages /opt/venv
+        # Única linha do P3 (contorno acima)
+        RUN pip install --no-cache-dir "pip==26.3"
+        RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu \
+                "torch>=2.2" "torchvision>=0.17"
+        RUN pip install --no-cache-dir "numpy>=1.26,<3" "Pillow>=10,<12" "confluent-kafka>=2.6,<3" \
+                "jsonschema>=4.23,<5" "opencv-python-headless>=4.8,<5"
+        RUN python -c "from torchvision.models import resnet18, ResNet18_Weights; resnet18(weights=ResNet18_Weights.IMAGENET1K_V1)" \
+            && chmod -R a+rX /opt/torch
+        WORKDIR /repo
+        COPY . .
+        USER 1000:1000
+        CMD ["python", "-m", "scripts.serve"]
     image: ods-i8-servico:${I8_REF:?fixe o commit do i8}
     restart: unless-stopped
     <<: *log

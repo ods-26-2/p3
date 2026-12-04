@@ -20,7 +20,8 @@ instalado), a imagem `Dockerfile.servico` construída na placa e uma execução 
 
 O A1 (VER-1, na GCP com o Kafka da nuvem) consome `ods.i8.piece_analysis` (contrato 1.0 da B1, tópico da
 6c) e `ods.industria.defeito_classificado` (2.0). Esta build deixa de pé o **serviço contínuo do I8**
-(`i8-serve`, `Dockerfile.servico` da VER-1, sem mudança). O ciclo para cada detecção:
+(`i8-serve`, `Dockerfile.servico` da VER-1 copiado no compose com uma linha a mais: `pip==26.3` no venv,
+contorno de 04/12/2026 porque o pip 23.0.1 do Debian bookworm não instala o Torch do índice do PyTorch). O ciclo para cada detecção:
 1. lê as detecções da classe `peca` em `ods.i1.detections`;
 2. recorta a caixa no quadro do vídeo;
 3. roda o modelo da sprint 4, que classifica caixas de papelão (ResNet18 em CPU + regressão logística de
