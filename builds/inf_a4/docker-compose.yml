@@ -84,7 +84,8 @@ services:
     image: ods-i1-gpu:${I1_REF:?fixe o commit do i1}
     restart: unless-stopped
     runtime: nvidia
-    # Sockets do P4 de outra build (ipc host + I1_P4_DIR em /tmp), como no builds/i1. Sem P4, não atrapalha.
+    # P4 nativo da SIS-2 na placa: socket no /tmp da placa (I1_P4_DIR, só leitura) + segmento pelo ipc host.
+    # Sem P4, não atrapalha.
     ipc: host
     environment:
       ODS_KAFKA_BROKER: ${KAFKA_BROKER:?defina KAFKA_BROKER}
@@ -95,7 +96,7 @@ services:
       # Sem I1_VIDEOS_DIR: vale o padrão do código, /home/sys2/SIS-2/videos (a pasta original da
       # SIS-2, montada abaixo no mesmo caminho). Os vídeos do P3 ficam em /videos-p3 ("source").
       I1_DEFAULT_TTL: ${I1_DEFAULT_TTL:-60}
-      # Prefetch do I1 768881c (ligado por padrão): quadros já preparados na fila da thread de CPU.
+      # Prefetch do I1 (desde o 768881c; ligado por padrão): quadros já preparados na fila da thread de CPU.
       # Para desligar, acrescente "--no-prefetch" ao command.
       I1_PREFETCH_BUFFER: ${I1_PREFETCH_BUFFER:-2}
       I1_CONF: ${I1_CONF:-0.50}
@@ -117,7 +118,16 @@ services:
         read_only: true
         bind: { create_host_path: false }
       - ${VIDEO_DIR:?defina VIDEO_DIR}:/videos-p3:ro
-      - ${I1_P4_DIR:?defina I1_P4_DIR}:/tmp
+      # /tmp da placa SÓ LEITURA (03/12/2026): o shmsrc do I1 só conecta no socket do P4, e connect()
+      # num socket passa por montagem ro (conferido no notebook); assim o container (root) não apaga nem
+      # cria nada no /tmp da placa, onde ficam o socket e a trava da SIS-2. O I1 roda como root: a
+      # permissão do socket (dono sys2) não o barra. Se algum dia o I1 precisar gravar em /tmp
+      # ("Read-only file system" no log), tire o read_only e avise.
+      - type: bind
+        source: ${I1_P4_DIR:?defina I1_P4_DIR}
+        target: /tmp
+        read_only: true
+        bind: { create_host_path: false }
     depends_on:
       kafka-topicos: { condition: service_completed_successfully }
 

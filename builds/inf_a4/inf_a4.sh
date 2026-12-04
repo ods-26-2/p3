@@ -14,9 +14,8 @@
 #   ./inf_a4.sh p4 [VIDEO] [QUADROS]   P4 da SIS-2 → I1: toca VIDEO (padrão P4_VIDEO) pelo P4 nativo
 #                                  da placa (sudo -u P4_USUARIO), lê um quadro com o leitor do P4,
 #                                  pede ao I1 "source": "video" e confere as detecções no Kafka
-#                                  → resultados/p4-i1-*.txt. Na 1ª vez pergunta se liga o contorno
-#                                  I1_P4_DIR=/tmp no inf_a4.local.env (--preparar: sem perguntar)
-#   ./inf_a4.sh p4 --desfazer      tira o contorno e recria o i1 com a pasta de sempre
+#                                  → resultados/p4-i1-*.txt. O I1 vê o /tmp da placa (só leitura)
+#   ./inf_a4.sh p4 --desfazer      só limpa do inf_a4.local.env o contorno antigo (antes de 03/12)
 #   ./inf_a4.sh testar       cadeia I1 → I2 e I3 pelo Kafka + contrato de cada mensagem com o
 #                                  schema do próprio repositório → resultados/aceite-inf_a4-*.txt
 #   ./inf_a4.sh repos [i1 i2 i3]  suítes de teste dos repositórios nas imagens desta build
@@ -103,7 +102,7 @@ checar_entradas() {
   checar_gpu
   checar_i1_permanente
   checar_pasta "$I1_ENGINES_DIR" "engines TensorRT"
-  checar_pasta "$I1_P4_DIR" "sockets do P4 de outra build"
+  checar_socket_p4 --so-placa
   # Vídeos do P3 (/videos-p3 no container): o mesmo instalador do builds/i1 (assets/ → VIDEO_DIR)
   etapa "Vídeos do P3 (../i1/i1.sh videos), em /videos-p3 no I1"
   "$ODS_DIR_BUILDS/i1/i1.sh" videos || aviso "não instalei os vídeos do P3 (/videos-p3)"
@@ -199,6 +198,7 @@ pos_subida() {
   preparar_engines
   etapa "Orquestrador do I1"
   esperar_i1_pronto
+  checar_socket_p4
   echo
   echo "Pedido ao I1:   ./inf_a4.sh i1 [EQUIPE] [QUADROS]   (ex.: ./inf_a4.sh i1 INV1 150)"
   echo "Calibração I3:  ./inf_a4.sh i3"
@@ -434,13 +434,38 @@ testar() {
   (( f == 0 ))
 }
 
+# Socket do P4 no /tmp da placa e o que o I1 vê (03/12/2026). Só confere e avisa: nada é criado,
+# apagado nem mudado de permissão (o socket é da SIS-2).
+checar_socket_p4() {   # checar_socket_p4 [--so-placa]: sem o container (antes do up)
+  local s="${P4_SOCKET:-/tmp/p4_file_shm}" c fonte
+  etapa "P4 → I1: socket $s e o /tmp do I1"
+  [[ "$I1_P4_DIR" == /tmp ]] \
+    || aviso "I1_P4_DIR=$I1_P4_DIR: o I1 não vê o /tmp da placa, onde o P4 da SIS-2 cria $s (veja o $APP.local.env)"
+  if [[ -S "$s" ]]; then
+    ok "socket do P4: $(stat -c '%A dono %U:%G, criado %y' "$s" | cut -d. -f1)"
+    echo "  o I1 roda como root no container: a permissão acima não o barra"
+  elif [[ -e "$s" ]]; then aviso "$s existe, mas não é socket: $(stat -c '%F, dono %U' "$s")"
+  else echo "  $s não existe agora (o P4 da SIS-2 não está tocando); o I1 só precisa dele com \"source\": \"video\""
+  fi
+  [[ "${1:-}" == --so-placa ]] && return 0
+  c=$(container_i1)
+  [[ -n "$c" ]] || return 0
+  fonte=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/tmp"}}{{.Source}} {{if .RW}}rw{{else}}ro{{end}}{{end}}{{end}}' "$c")
+  if [[ "$fonte" == "/tmp ro" ]]; then ok "o container do I1 monta o /tmp da placa só leitura"
+  else aviso "o container do I1 monta '${fonte:-nada}' em /tmp (esperado: /tmp ro). Recrie: ./inf_a4.sh subir"; fi
+  if [[ -S "$s" ]] && [[ "$(docker inspect -f '{{.State.Running}}' "$c" 2>/dev/null)" == true ]]; then
+    if docker exec "$c" test -S "$s"; then ok "o I1 vê $s dentro do container"
+    else aviso "o I1 NÃO vê $s dentro do container"; fi
+  fi
+  return 0
+}
+
 # ---------------------------------------------------------------- P4 da SIS-2 → I1 (./inf_a4.sh p4)
 #
 # O P4 roda nativo na placa (pasta, venv e usuário da SIS-2), chamado com sudo -u $P4_USUARIO. O
 # socket do modo arquivo é fixo no código do P4 (/tmp/p4_file_shm, no /tmp da PLACA), e o I1 desta
-# build vê como /tmp a pasta I1_P4_DIR. Para o I1 achar o socket, I1_P4_DIR=/tmp no inf_a4.local.env
-# (fora do Git): CONTORNO PROVISÓRIO, desfeito com ./inf_a4.sh p4 --desfazer. A memória
-# compartilhada em si vem pelo ipc: host.
+# build vê como /tmp, só leitura, a pasta I1_P4_DIR = /tmp da placa (padrão desde 03/12/2026; antes
+# era um contorno no inf_a4.local.env). A memória compartilhada em si vem pelo ipc: host.
 #
 # NADA do P4 nem das pastas do sys2 é alterado (regra do usuário, 26/11/2026): como sys2 só se lê
 # (test, git log, git --no-optional-locks status, que não regrava o índice) e se rodam os scripts do
@@ -465,32 +490,7 @@ i1_ve_tmp_da_placa() {
   [[ "$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/tmp"}}{{.Source}}{{end}}{{end}}' "$c")" == /tmp ]]
 }
 
-# Recria só o i1 com o I1_P4_DIR atual (o compose usa a variável exportada pela lib)
-recriar_i1() {
-  ODS_LOCAL_ENV=()
-  [[ -f "$APP.local.env" ]] && ODS_LOCAL_ENV=(--env-file "$APP.local.env")
-  etapa "Recriando o i1 (I1_P4_DIR=$I1_P4_DIR)"
-  dc up -d --no-deps i1
-  esperar_i1_pronto
-}
-
-p4_ligar_tmp() {
-  if [[ "${1:-}" != --preparar ]]; then
-    [[ -t 0 ]] || erro "o I1 não vê o /tmp da placa (onde o P4 cria o socket). Rode: ./inf_a4.sh p4 --preparar"
-    echo "O I1 desta build não vê o /tmp da placa, onde o P4 cria $P4_SOCKET."
-    echo "Contorno provisório: I1_P4_DIR=/tmp no $APP.local.env (fora do Git) e recriar o i1."
-    local r; read -r -p "Aplicar agora? [s/N] " r
-    [[ "$r" == [sS]* ]] || erro "nada mudou"
-  fi
-  if [[ -f "$APP.local.env" ]] && grep -q '^I1_P4_DIR=' "$APP.local.env"; then
-    sed -i 's|^I1_P4_DIR=.*|I1_P4_DIR=/tmp|' "$APP.local.env"
-  else
-    printf '%s\nI1_P4_DIR=/tmp\n' "$P4_MARCA" >> "$APP.local.env"
-  fi
-  export I1_P4_DIR=/tmp
-  recriar_i1
-}
-
+# Contorno antigo (antes de 03/12/2026): linhas do inf_a4.local.env que agora repetem o padrão
 p4_desfazer() {
   if [[ -f "$APP.local.env" ]]; then
     local tmp; tmp=$(mktemp)
@@ -498,12 +498,7 @@ p4_desfazer() {
     cat "$tmp" > "$APP.local.env"; rm -f "$tmp"
     grep -qvE '^[[:space:]]*(#|$)' "$APP.local.env" || rm -f "$APP.local.env"
   fi
-  I1_P4_DIR=$(sed -n 's/^I1_P4_DIR=//p' "$APP.env")
-  [[ -f "$APP.local.env" ]] && grep -q '^I1_P4_DIR=' "$APP.local.env" && I1_P4_DIR=$(sed -n 's/^I1_P4_DIR=//p' "$APP.local.env")
-  export I1_P4_DIR
-  ok "contorno desfeito ($APP.local.env $([[ -f "$APP.local.env" ]] && echo 'mantido com o resto' || echo 'removido'))"
-  [[ -n "$(container_i1)" ]] && recriar_i1
-  return 0
+  ok "contorno antigo limpo ($APP.local.env $([[ -f "$APP.local.env" ]] && echo 'mantido com o resto' || echo 'removido')); I1_P4_DIR=/tmp segue como padrão do $APP.env"
 }
 
 # Para o P4 que este script subiu (Ctrl+C nele). Se o socket que ESTA execução criou sobrar no /tmp,
@@ -565,7 +560,8 @@ p4_testar() {   # p4_testar [VIDEO] [QUADROS]
   mudancas_p4=$(como_p4 git --no-optional-locks -C "$P4_DIR" status --short 2>/dev/null | wc -l)
   ok "P4 em $P4_DIR: $versao_p4 ($mudancas_p4 arquivo(s) com mudança local)"
   if i1_ve_tmp_da_placa; then ok "o I1 vê o /tmp da placa (I1_P4_DIR=/tmp)"
-  else p4_ligar_tmp "${P4_PREPARAR:-}"; fi
+  else erro "o I1 não vê o /tmp da placa, onde o P4 cria $P4_SOCKET (I1_P4_DIR=$I1_P4_DIR; padrão /tmp no $APP.env).
+  Confira o $APP.local.env e recrie: ./inf_a4.sh subir"; fi
 
   # Um P4 de arquivo por vez (a trava é a do próprio p4_demo.sh)
   como_p4 flock -n "$P4_LOCK" true \
@@ -671,13 +667,13 @@ p4_testar() {   # p4_testar [VIDEO] [QUADROS]
   } | tee "$rel"
   echo
   echo "Relatório: $ODS_DIR_APP/$rel (logs do P4 e do I1 e mensagens em $pasta/)"
-  echo "O contorno I1_P4_DIR=/tmp continua ativo; para desfazer: ./inf_a4.sh p4 --desfazer"
   (( f == 0 ))
 }
 
 # ---------------------------------------------------------------- status
 
 status() {
+  checar_socket_p4
   dc --profile engine --profile i3 ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'
   echo
   local c1; c1=$(container_i1)
@@ -720,7 +716,7 @@ case "${1:-subir}" in
   p4)      shift
            case "${1:-}" in
              --desfazer) p4_desfazer ;;
-             --preparar) shift; P4_PREPARAR=--preparar p4_testar "$@" ;;
+             --preparar) shift; p4_testar "$@" ;;
              *)          p4_testar "$@" ;;
            esac ;;
   engines) checar_gpu; checar_pasta "$I1_ENGINES_DIR" "engines TensorRT"; checar_disco; preparar_engines ;;

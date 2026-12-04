@@ -88,7 +88,7 @@ services:
       I1_MODE: kafka
       I1_VIDEOS_DIR: /videos
       I1_DEFAULT_TTL: ${I1_DEFAULT_TTL:-60}
-      # Prefetch do I1 768881c (ligado por padrão): quadros já preparados na fila da thread de CPU.
+      # Prefetch do I1 (desde o 768881c; ligado por padrão): quadros já preparados na fila da thread de CPU.
       # Para desligar, acrescente "--no-prefetch" ao command.
       I1_PREFETCH_BUFFER: ${I1_PREFETCH_BUFFER:-2}
       I1_CONF: ${I1_CONF:-0.50}

@@ -44,14 +44,15 @@ HEAD mais novo de cada repositório.
   nuvem, o normal), o `subir` e o `testar` recusam: pare-o com `../i1/i1.sh parar` enquanto usa esta
   build. Em brokers diferentes, só avisa da memória.
 - **Mínimo pelo código:** só I1, I2 e I3. Sem P4 (o orquestrador lê os vídeos das equipes; a
-  memória compartilhada do P4 de outra build continua ligada por `ipc: host` + `I1_P4_DIR`).
+  memória compartilhada do P4 nativo da SIS-2 fica ligada por `ipc: host` + `I1_P4_DIR=/tmp`, o `/tmp`
+  da placa montado só leitura no I1, desde 03/12/2026).
 
 ## 3. Dependências pela arquitetura (6c), lidas nos repositórios
 
 | Componente | Depende de | Como entra na build |
 |---|---|---|
 | I1 | **P2** (runtime de aceleração) | biblioteca dentro da imagem: wheel `p2 0.2.0a1 [trt,cpu]` do `Dockerfile.jetson` do I1 (existe a `v0.2.0a3`; a troca é do MOD-1) |
-| I1 | **B5** (modelos) | os pacotes vêm na própria develop do I1 (`I1/artifacts`: `app-plates 1.0.0`, `app-epi 1.0.0`, `app-industry 1.0.0`, `app-sports 1.2.0`). A `main` do B5 (04/11) só tem `app-plates` (mesmo ONNX, sha256 `b698a519…`) e `app-epi` |
+| I1 | **B5** (modelos) | os pacotes vêm na própria develop do I1 (`I1/artifacts`: `app-plates 1.0.0`, `app-epi 1.0.0`, `app-industry 1.1.0` desde o `0aa2c55` (03/12; o 1.0.0 continua no repositório, mas o orquestrador não o usa), `app-sports 1.2.0`). A `main` do B5 (04/11) só tem `app-plates` (mesmo ONNX, sha256 `b698a519…`) e `app-epi` |
 | I1 | **P4** (vídeo) | opcional; sem P4 (pedido sem `source`), `<EQUIPE>.mp4` da pasta original do código, `/home/sys2/SIS-2/videos` (da SIS-2, nesta placa), montada **só leitura** no mesmo caminho (desde 25/11). Vídeos do P3 (`assets/`) em `/videos-p3`, por `"source": "/videos-p3/<EQUIPE>.mp4"` (VER1, VER3, VER6 não estão na pasta da SIS-2) |
 | I2 | I1 (`ods.i1.detections`) | o I1 desta build |
 | I3 | — (imagem e padrão do chão) | `dados/` do clone, por volume (o `.dockerignore` do I3 tira `dados/` da imagem) |
@@ -103,10 +104,15 @@ contrato → `resultados/p4-i1-<data>.txt` (logs do P4, do leitor e do I1 em `re
 | T-P4G | `artifact_version` termina em `-fp16` (GPU) |
 | T-P4T | informativo: mediana e máximo de `published_at − captured_at`, sessões do P4, faixa de `sequence` |
 
-- **Contorno provisório** (`I1_P4_DIR=/tmp` no `inf_a4.local.env`, fora do Git): o socket do P4 é fixo
-  no código dele, no `/tmp` da placa, e o I1 desta build vê como `/tmp` a pasta `/var/lib/ods/p4-shm`.
-  Na 1ª vez o comando pergunta antes de ligar; `--desfazer` tira só a linha dele (o resto do arquivo
-  fica). Com o contorno, o container do I1 enxerga o `/tmp` inteiro da placa.
+- **`/tmp` da placa no I1 (padrão desde 03/12/2026):** o socket do P4 é fixo no código dele
+  (`/tmp/p4_file_shm`, no `/tmp` da placa). Antes, o I1 via como `/tmp` a pasta `/var/lib/ods/p4-shm`,
+  e o socket ficava invisível: 0 quadros do P4 publicados (relato de um grupo). Agora
+  `I1_P4_DIR=/tmp` no `inf_a4.env`, montado **só leitura**: o `shmsrc` do I1 só conecta no socket, e
+  `connect()` passa por montagem `ro` (conferido no notebook), então o container (root) não apaga nem
+  cria nada no `/tmp` da placa. O I1 roda como root, e a permissão do socket (dono `sys2`) não o barra.
+  `./inf_a4.sh status` (e o fim do `subir`) mostra o socket (permissão, dono, hora), a montagem do
+  `/tmp` no container e se o I1 enxerga o socket. O antigo contorno no `inf_a4.local.env` repete o
+  padrão; `./inf_a4.sh p4 --desfazer` só o limpa.
 - **`source_id`:** com o P4 como fonte, o I1 publica com o `source_id` e o `session_id` do cabeçalho do
   P4 (`file_INV1`), não com os do pedido. O A4 espera a câmera `INV1`: com o P4 no caminho, ele não
   reconheceria as detecções sem combinar o nome.

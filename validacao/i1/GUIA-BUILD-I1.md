@@ -21,7 +21,7 @@ O commit `3b2a9cc` da develop do I1 (20/11/2026) trouxe um **orquestrador** (`I1
   | `VER5` | A8 | `app-plates/1.0.0` | 4 tipos de placa |
   | `VER3` | A5 | `app-epi/1.0.0` | pessoa, capacete, colete |
   | `VER6` | A3 | `app-epi/1.0.0` | só pessoa |
-  | `VER1` | A1 | `app-industry/1.0.0` | peca |
+  | `VER1` | A1 | `app-industry/1.1.0` (desde o I1 `0aa2c55`, 03/12; era 1.0.0) | peca |
   | `INV1` | A4 | `app-sports/1.2.0` (entrada 1280) | ball |
 
 - **Lê o vídeo da equipe:** `VIDEO_DIR/<SQUAD>.mp4`, um arquivo indicado no comando (`"source"`) ou os quadros do P4 pela memória compartilhada (`"source": "video" | "imx519" | "imx477"`).
