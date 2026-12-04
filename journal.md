@@ -45,6 +45,9 @@ cada pedido** (o mais novo em cima em cada seção).
 
 ## 2. Pedidos do usuário (mais recentes primeiro)
 
+- **04/12 — `inf_a2` com o I6 `bf7bb9a` (último da `main`; não rodado na placa).** Corrige a conversão RG10 da
+  câmera do P4 (`>> 2` → `>> 8`, como o `p4_ler.sh`) e traz `I6_SHOW_VIDEO` (desligado no compose). Dockerfile igual;
+  imagem nova `ods-i6:bf7bb9a` construída pelo `./inf_a2.sh`. A `develop` só muda o "Analisador de imagem", fora.
 - **04/12 — Como subir os containers depois que a Jetson desliga (só resposta, nada alterado).** Ordem: conferir/ligar o Docker (`systemctl is-enabled docker containerd`; `sudo systemctl start containerd docker`), conferir o container `kafka` (restart: no; é de outro grupo: avisar o dono), `jetson_clocks` se usado, e `./<build>.sh` (subir) de cada build em uso a partir de `/opt/ods/p3-main/builds`: `inf_a4`, `inf_a8`, `inf_a1`, `inf_a2` (a câmera precisa do P4 nativo da SIS-2) e `a6` (sobe a `inf_i4`); depois `status`/`testar`.
 - **04/12 — I6 da `inf_a2` passa a ler a câmera do P4 (não rodado na placa).** `I6_SOURCE_MODE=camera`
   (`imx519`, socket `/tmp/p4_imx519_shm`, `ipc: host`, `/tmp` só leitura); mesma imagem, só recria o container.

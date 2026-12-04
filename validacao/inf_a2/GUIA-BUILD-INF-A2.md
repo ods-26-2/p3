@@ -75,7 +75,7 @@ Como o P3 monta o QR:
   (`I6_TESTE_ESPERA_S`). O T-I6Q vira AVISO quando o QR não é um código do A2.
 - **Voltar ao vídeo de QR** (o arranjo abaixo): `I6_SOURCE_MODE=direto` no `inf_a2.local.env`, e depois
   `./inf_a2.sh`.
-- **Imagem:** a mesma (`ods-i6:89143c9…`): a troca só recria o container.
+- **I6 `bf7bb9a` (04/12/2026):** corrige a conversão RG10 da câmera (`>> 8`); imagem nova `ods-i6:bf7bb9a…`, construída na placa pelo `./inf_a2.sh` (Dockerfile igual). `I6_SHOW_VIDEO=false` (sem tela no container).
 
 ## 4. Como o I6 fica contínuo (modo direto, vídeo de QR)
 
@@ -87,7 +87,7 @@ Como o P3 monta o QR:
 - **Leituras:** sai uma por volta, ou seja, uma "pessoa" na catraca a cada `A2_QR_INTERVALO_S` (30 s).
 - **`captured_at`:** é a hora da leitura. O A2 descarta leitura pendente com mais de 2 s, e o teste confere
   esse atraso.
-- **Imagem:** é a mesma da build `inf` (`ods-i6:89143c9…`). Se já está na placa, nada é construído.
+- **Imagem:** `ods-i6:<I6_REF>`. Se já está na placa, nada é construído.
 
 ## 5. Subir e testar
 

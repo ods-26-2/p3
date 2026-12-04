@@ -23,7 +23,7 @@
 #     passagem (ods.s4.capture.command) é um serviço, não está aqui.
 #
 # Dependências pela 6c (lidas nos repositórios em 27/11/2026):
-#   I6  ← P4 (opcional: o I6 89143c9 lê o P4 por SHM; a câmera real do P4 não funciona, então o vídeo
+#   I6  ← P4 (o I6 lê o P4 por SHM desde o 89143c9; a câmera real do P4 não funciona, então o vídeo
 #         faz o papel dela). Sem P2 nem modelo (pyzbar/OpenCV em CPU).
 #
 # Tópicos (no Kafka da build):
@@ -49,7 +49,7 @@ services:
 
   # ================================================================ I6 · QR (VER-2)
   i6:
-    # A MESMA imagem da build inf (ods-i6:<I6_REF>, mesma receita): se já existe, não constrói.
+    # Imagem ods-i6:<I6_REF> (Dockerfile da VER-2): se já existe, não constrói.
     # O ritmo do vídeo é do P3 (comum/ritmo_video.py troca só o cv2.VideoCapture e roda o leitor.py
     # do I6 como __main__, sem editar o código). Desfazer: I6_TEMPO_REAL=nao no inf_a2.local.env.
     # Sem o vídeo (1ª subida), o I6 tenta abrir de novo a cada I6_TEST_RECONNECT_SECONDS até o
@@ -75,6 +75,8 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BROKER}
       KAFKA_TOPIC: ods.i6.code_read
       I6_ARTIFACT_VERSION: i6-qrcode-reader-2.0
+      # Janela de diagnóstico do I6 (bf7bb9a): desligada, o container não tem tela (opencv headless)
+      I6_SHOW_VIDEO: "false"
     volumes:
       # Pasta de vídeos do P3: só leitura, e sem criar a pasta se ela faltar (o up falha)
       - type: bind
