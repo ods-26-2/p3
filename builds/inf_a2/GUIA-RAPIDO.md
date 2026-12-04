@@ -1,7 +1,7 @@
 # Guia rápido — `inf_a2` (I6, leitura de QR)
 
 **Atende:** A2 (acesso), sozinho. O I6 lê em laço um vídeo com o QR de um crachá válido para o A2 e publica o código.
-**Fonte (desde 04/12/2026):** a **câmera do P4** (`I6_SOURCE_MODE=camera`, `imx519`, `source_id` `imx519`). O vídeo de QR
+**Fonte (desde 04/12/2026):** a **câmera do P4** (`I6_SOURCE_MODE=CAMERA`, `imx519`, `source_id` `imx519`). O vídeo de QR
 abaixo só vale com `I6_SOURCE_MODE=direto` no `inf_a2.local.env`. Com a câmera, o A2 só abre a catraca se tiver o
 `imx519` no `catracas.json`; para testar, mostre um QR à câmera durante o `./inf_a2.sh testar`.
 **Kafka:** o da nuvem. Tópico `ods.i6.code_read`, câmera `cam0` (ligada à `catraca-01` no A2).

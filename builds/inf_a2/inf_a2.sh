@@ -41,7 +41,7 @@ MAX_CONTRATO=${MAX_CONTRATO:-500}
 CHAVE_TESTE_A2=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 ESTADO_QR="$VIDEO_DIR/${I6_VIDEO%.*}.codigo"
 # Fonte do I6 (04/12/2026): camera = P4 nativo por SHM (padrão); direto = vídeo de QR do P3 em laço
-MODO_I6=${I6_SOURCE_MODE:-camera}
+MODO_I6=${I6_SOURCE_MODE:-CAMERA}; MODO_I6=${MODO_I6,,}   # o I6 também converte para minúsculo
 modo_direto() { [[ "$MODO_I6" == direto ]]; }
 # source_id esperado nas leituras: o do P4 (= nome da câmera) ou o do vídeo; "-" = não filtra
 fonte_id() {

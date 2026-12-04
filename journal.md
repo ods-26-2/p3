@@ -45,7 +45,7 @@ cada pedido** (o mais novo em cima em cada seção).
 
 ## 2. Pedidos do usuário (mais recentes primeiro)
 
-- **04/12 — I6 da `inf_a2` passa a ler a câmera do P4 (não rodado na placa).** `I6_SOURCE_MODE=camera`
+- **04/12 — I6 da `inf_a2` passa a ler a câmera do P4 (não rodado na placa).** `I6_SOURCE_MODE=CAMERA`
   (`imx519`, socket `/tmp/p4_imx519_shm`, `ipc: host`, `/tmp` só leitura); mesma imagem, só recria o container.
   O vídeo de QR fica como `I6_SOURCE_MODE=direto` (por `inf_a2.local.env`). `inf_a2.sh`: QR só no modo direto,
   T-P4S (socket), teste filtra pelo `source_id` da câmera, T-I6Q vira AVISO com QR qualquer. O A2 ficou intocado:

@@ -214,7 +214,7 @@ O dono já mudou os listeners três vezes sem aviso. Se uma build parar de conec
 ### Build "inf_a2": I6 contínuo para o A2 da nuvem (27/11/2026; Jetson 28/11: PASSOU 5/0/0 na nuvem)
 
 - **Projeto e serviço:** `builds/inf_a2/` (projeto `ods-inf_a2`) sobe só o `i6` contínuo. A imagem `ods-i6:89143c9` é a mesma da `inf`.
-- **Fonte desde 04/12/2026 (pedido do usuário; não rodado na placa):** `I6_SOURCE_MODE=camera`, câmera `imx519` do P4 nativo (`/tmp/p4_imx519_shm`, `ipc: host`, `/tmp` só leitura). O `source_id` passa a ser `imx519`, e o A2 (intocado) só liga o `cam0` à catraca. O vídeo de QR abaixo é o modo `direto` (`inf_a2.local.env`).
+- **Fonte desde 04/12/2026 (pedido do usuário; não rodado na placa):** `I6_SOURCE_MODE=CAMERA`, câmera `imx519` do P4 nativo (`/tmp/p4_imx519_shm`, `ipc: host`, `/tmp` só leitura). O `source_id` passa a ser `imx519`, e o A2 (intocado) só liga o `cam0` à catraca. O vídeo de QR abaixo é o modo `direto` (`inf_a2.local.env`).
 - **Entrada:** em modo teste, o I6 lê em laço o `VIDEO_DIR/a2-qr.mp4`, no ritmo do vídeo (`builds/comum/ritmo_video.py`, do P3). O `source_id` é `cam0`, que o `catracas.json` do A2 liga à `catraca-01`.
 - **QR válido para o A2:**
   - o `codigo_a2.py` monta os 16 bytes (base do CPF de teste, validade de 30 dias, dias da semana) e o `openssl` da placa cifra com AES-256-ECB; o texto do QR é o hex;

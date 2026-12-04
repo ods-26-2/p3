@@ -12,7 +12,7 @@
 #     catraca-01). Esta build publica no Kafka da NUVEM; o container "kafka" da turma na placa continua
 #     rodando (o inf_a2.sh confere e nunca o para).
 #   - Desde 04/12/2026 (pedido do usuário): o i6 lê a CÂMERA do P4 nativo da SIS-2
-#     (I6_SOURCE_MODE=camera, socket /tmp/p4_<I6_P4_CAMERA>_shm, protocolo P4R1), com ipc host e o /tmp
+#     (I6_SOURCE_MODE=CAMERA, socket /tmp/p4_<I6_P4_CAMERA>_shm, protocolo P4R1), com ipc host e o /tmp
 #     da placa SÓ LEITURA. O source_id publicado é o do P4 (ex.: imx519), não o cam0 do catracas.json
 #     do A2. Voltar ao vídeo de QR: I6_SOURCE_MODE=direto no inf_a2.local.env (descrição abaixo).
 #   - Modo direto (o anterior): i6, em modo teste, lendo VIDEO_DIR/I6_VIDEO em laço, como a câmera da
@@ -64,9 +64,9 @@ services:
     ipc: host
     command: ["python", "-u", "/p3/ritmo_video.py", "/app/leitor.py"]
     environment:
-      # camera (padrão desde 04/12/2026): P4 por SHM; direto: vídeo de I6_TEST_CAMERAS_JSON em laço.
+      # CAMERA (padrão desde 04/12/2026; o I6 converte para minúsculo): P4 por SHM; direto: vídeo de I6_TEST_CAMERAS_JSON em laço.
       # O ritmo_video.py só age no cv2.VideoCapture (modo direto); com a câmera não muda nada.
-      I6_SOURCE_MODE: ${I6_SOURCE_MODE:-camera}
+      I6_SOURCE_MODE: ${I6_SOURCE_MODE:-CAMERA}
       I6_P4_CAMERA: ${I6_P4_CAMERA:-imx519}
       RITMO_VIDEO: ${I6_TEMPO_REAL:-sim}
       I6_TEST_MODE: "true"
