@@ -56,7 +56,8 @@ set -a
 source ./inf_a2.env
 set +a
 REFS=(I6_REF)
-IMAGENS=("ods-i6:$I6_REF")
+# A base também: sem ela, o inf_a2.sh da placa reconstruiria a base (apt + pip) mesmo com o ods-i6 lá
+IMAGENS=("ods-i6:$I6_REF" "ods-i6-base:$I6_BASE_VERSAO")
 # Sem engine (o I6 não usa GPU)
 ENGINES=()
 ENGINES_DIR=-

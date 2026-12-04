@@ -48,13 +48,55 @@ services:
         --topic ods.i6.code_read --partitions 1 --replication-factor 1
 
   # ================================================================ I6 · QR (VER-2)
+  # Imagem em duas partes (P3, 04/12/2026, pedido do usuário). O Dockerfile da VER-2
+  # (DetectorQR/Dockerfile) faz apt (GStreamer, plugins-bad pelo shmsrc do P4), venv e pip, e só no fim
+  # COPY leitor.py. Como o P3 roda "docker builder prune -af" depois de cada build (regra de disco), todo
+  # commit novo refazia o apt e o pip do zero no cartão SD. Agora:
+  #   i6-base  = o Dockerfile da VER-2 SEM o COPY, com o pip sob restrições (I6_PIP_RESTRICOES), imagem
+  #              ods-i6-base:<I6_BASE_VERSAO>, construída uma vez; não sai no prune (é imagem, não cache)
+  #   i6       = FROM a base + COPY leitor.py (segundos)
+  # A venv continua com --system-site-packages: o modo camera importa o gi do python3-gi (apt).
+  # Se a VER-2 mudar o Dockerfile, o inf_a2.sh avisa (I6_DOCKERFILE_BLOB no .env): copie a mudança aqui
+  # e suba o I6_BASE_VERSAO. Desfazer: "build: ${SRC_DIR}/i6/DetectorQR" no i6 e apagar o i6-base.
+  i6-base:
+    profiles: [base]
+    build:
+      context: ${SRC_DIR}/i6/DetectorQR
+      args:
+        RESTRICOES: ${I6_PIP_RESTRICOES:-}
+      dockerfile_inline: |
+        # = DetectorQR/Dockerfile da VER-2 (0b61376, igual no 442b3cd), sem o COPY/CMD, pip com restrições
+        FROM debian:bookworm-slim
+        ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+        WORKDIR /app
+        RUN apt-get update && apt-get install -y --no-install-recommends \
+            python3 python3-venv python3-gi gir1.2-gstreamer-1.0 \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-bad \
+            gstreamer1.0-tools libzbar0 ca-certificates \
+            && rm -rf /var/lib/apt/lists/*
+        RUN python3 -m venv --system-site-packages /opt/venv
+        ENV PATH="/opt/venv/bin:$$PATH"
+        ARG RESTRICOES=""
+        RUN printf '%s\n' $$RESTRICOES > /tmp/restricoes.txt \
+            && pip install --no-cache-dir -c /tmp/restricoes.txt \
+               numpy opencv-contrib-python-headless pyzbar confluent-kafka \
+            && rm -f /tmp/restricoes.txt && pip freeze > /opt/venv/pip-freeze.txt
+    image: ods-i6-base:${I6_BASE_VERSAO:?defina I6_BASE_VERSAO}
+    restart: "no"
+    command: ["true"]
+
   i6:
-    # Imagem ods-i6:<I6_REF> (Dockerfile da VER-2): se já existe, não constrói.
+    # Imagem ods-i6:<I6_REF> = base + leitor.py do commit: se já existe, não constrói.
     # O ritmo do vídeo é do P3 (comum/ritmo_video.py troca só o cv2.VideoCapture e roda o leitor.py
     # do I6 como __main__, sem editar o código). Desfazer: I6_TEMPO_REAL=nao no inf_a2.local.env.
     # Sem o vídeo (1ª subida), o I6 tenta abrir de novo a cada I6_TEST_RECONNECT_SECONDS até o
     # inf_a2.sh gerá-lo.
-    build: ${SRC_DIR}/i6/DetectorQR
+    build:
+      context: ${SRC_DIR}/i6/DetectorQR
+      dockerfile_inline: |
+        FROM ods-i6-base:${I6_BASE_VERSAO}
+        COPY leitor.py .
+        CMD ["python", "-u", "leitor.py"]
     image: ods-i6:${I6_REF:?fixe o commit do i6}
     restart: unless-stopped
     <<: *log
@@ -75,7 +117,8 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BROKER}
       KAFKA_TOPIC: ods.i6.code_read
       I6_ARTIFACT_VERSION: i6-qrcode-reader-2.0
-      # Janela de diagnóstico do I6 (bf7bb9a): desligada, o container não tem tela (opencv headless)
+      # Janela de diagnóstico do I6 (desde o bf7bb9a): desligada, o container não tem tela (opencv headless;
+      # o .env.example da VER-2 liga, e o cv2.imshow falharia)
       I6_SHOW_VIDEO: "false"
     volumes:
       # Pasta de vídeos do P3: só leitura, e sem criar a pasta se ela faltar (o up falha)

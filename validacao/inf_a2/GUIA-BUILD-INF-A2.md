@@ -75,7 +75,24 @@ Como o P3 monta o QR:
   (`I6_TESTE_ESPERA_S`). O T-I6Q vira AVISO quando o QR não é um código do A2.
 - **Voltar ao vídeo de QR** (o arranjo abaixo): `I6_SOURCE_MODE=direto` no `inf_a2.local.env`, e depois
   `./inf_a2.sh`.
-- **I6 `bf7bb9a` (04/12/2026):** corrige a conversão RG10 da câmera (`>> 8`); imagem nova `ods-i6:bf7bb9a…`, construída na placa pelo `./inf_a2.sh` (Dockerfile igual). `I6_SHOW_VIDEO=false` (sem tela no container).
+- **I6 `442b3cd` (04/12/2026):** lê só QR, CODE128 e EAN13; desde o `bf7bb9a`, conversão RG10 da câmera corrigida (`>> 8`). Dockerfile igual: só a imagem do commit é nova, sobre a base (§4b). `I6_SHOW_VIDEO=false` (sem tela no container).
+
+## 4b. Imagem em duas partes: base + commit (04/12/2026)
+
+- **Por quê:** o Dockerfile da VER-2 faz `apt` (GStreamer com o `plugins-bad`, por causa do `shmsrc` do P4),
+  venv e pip, e só no fim copia o `leitor.py`. Como o P3 roda `docker builder prune -af` depois de cada
+  build, todo commit novo do I6 refazia tudo do zero no cartão SD. O pip não compila nada: os quatro
+  pacotes têm wheel arm64 para o Python 3.11.
+- **`ods-i6-base:<I6_BASE_VERSAO>`** (serviço `i6-base`, perfil `base`): o Dockerfile da VER-2 copiado no
+  compose, sem o `COPY`, com o pip sob `I6_PIP_RESTRICOES` (hoje `opencv-contrib-python-headless<5`; o
+  requirements não fixa versão, e uma base nova pegaria o OpenCV 5.1). É construída uma vez; o `pip freeze`
+  fica em `/opt/venv/pip-freeze.txt` dentro dela.
+- **`ods-i6:<I6_REF>`:** `FROM` a base + `COPY leitor.py`. Um commit novo do I6 constrói em segundos.
+- **A venv segue com `--system-site-packages`:** o modo câmera importa o `gi` do `python3-gi` (apt); sem
+  isso o I6 cai na partida. Instalar o PyGObject pelo pip compilaria na placa (mais lento).
+- **Quando a VER-2 mudar o Dockerfile:** o `./inf_a2.sh` avisa (`I6_DOCKERFILE_BLOB`). Copie a mudança no
+  `i6-base`, suba o `I6_BASE_VERSAO` e acerte o blob. O mesmo vale ao mudar as restrições.
+- **Notebook → placa:** o `guardar-no-notebook.sh` leva as duas imagens.
 
 ## 4. Como o I6 fica contínuo (modo direto, vídeo de QR)
 

@@ -29,7 +29,8 @@
 # Variáveis opcionais: MIN_LIVRE_GB (padrão 4), ESPERA_S (padrão 300)
 APP=inf_a2
 SEGREDOS=()
-ETAPAS=("i6")
+# A base primeiro (só se faltar), depois a imagem do commit (FROM a base)
+ETAPAS=("i6-base" "i6")
 ONESHOT=(kafka-topicos)
 
 # shellcheck source=../comum/lib.sh
@@ -89,6 +90,15 @@ chave_a2() {   # a chave AES do A2: do inf_a2.secrets.env, ou a de teste do pró
   echo "$k"
 }
 
+# O Dockerfile da VER-2 no I6_REF é o que a base copia? (só avisa)
+checar_dockerfile_i6() {
+  local blob
+  blob=$(git -C "$SRC_DIR/i6" rev-parse "$I6_REF:DetectorQR/Dockerfile" 2>/dev/null) || return 0
+  if [[ "$blob" == "$I6_DOCKERFILE_BLOB" ]]; then ok "Dockerfile da VER-2 igual ao que a base ods-i6-base:$I6_BASE_VERSAO copia"
+  else aviso "o DetectorQR/Dockerfile da VER-2 mudou no ${I6_REF:0:7} (blob ${blob:0:7}, a base copia ${I6_DOCKERFILE_BLOB:0:7}).
+  Copie a mudança no i6-base do docker-compose.yml, suba I6_BASE_VERSAO e acerte I6_DOCKERFILE_BLOB no inf_a2.env."; fi
+}
+
 checar_entradas() {
   checar_kafka_local
   [[ -d "$VIDEO_DIR" ]] || erro "falta a pasta de vídeos $VIDEO_DIR (crie com: ../i1/i1.sh videos)"
@@ -141,6 +151,7 @@ preparar_qr() {   # preparar_qr [--forcar]
 }
 
 pos_subida() {
+  checar_dockerfile_i6
   if ! modo_direto; then
     etapa "I6 contínuo"
     echo "  fonte: $MODO_I6 (P4 nativo da SIS-2, câmera ${I6_P4_CAMERA:-imx519}), source_id $(fonte_id)"

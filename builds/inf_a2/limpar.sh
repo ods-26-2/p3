@@ -2,7 +2,7 @@
 # limpar.sh — remove da Jetson o que a build "inf_a2" (I6 contínuo para o A2) criou (P3 / SIS-1).
 #
 #   ./limpar.sh                    containers e rede da build
-#   ./limpar.sh --imagens          também a imagem da build (ods-i6:<I6_REF>) e o cache de build;
+#   ./limpar.sh --imagens          também as imagens da build (ods-i6:<I6_REF> e ods-i6-base) e o cache de build;
 #                                  imagem em uso por outra build não sai (a build inf usa a mesma:
 #                                  ./limpar.sh --imagens --manter inf)
 #   ./limpar.sh --dados            também os volumes da build (não há volume; pede para digitar "inf_a2")

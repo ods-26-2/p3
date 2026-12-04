@@ -213,7 +213,7 @@ O dono já mudou os listeners três vezes sem aviso. Se uma build parar de conec
 
 ### Build "inf_a2": I6 contínuo para o A2 da nuvem (27/11/2026; Jetson 28/11: PASSOU 5/0/0 na nuvem)
 
-- **Projeto e serviço:** `builds/inf_a2/` (projeto `ods-inf_a2`) sobe só o `i6` contínuo. I6 `main` **`bf7bb9a` desde 04/12/2026** (corrige a conversão RG10 da câmera; antes `89143c9`, validado na placa em 28/11); imagem `ods-i6:<ref>`.
+- **Projeto e serviço:** `builds/inf_a2/` (projeto `ods-inf_a2`) sobe só o `i6` contínuo. I6 `main` **`442b3cd` desde 04/12/2026** (só QR/CODE128/EAN13; desde o `bf7bb9a`, conversão RG10 da câmera corrigida; antes `89143c9`, validado na placa em 28/11). **Imagem em duas partes desde 04/12** (pedido do usuário): `ods-i6-base:<I6_BASE_VERSAO>` (Dockerfile da VER-2 sem o `COPY`, pip sob `I6_PIP_RESTRICOES`, construída uma vez) + `ods-i6:<ref>` (`FROM` a base + `leitor.py`, segundos); o `inf_a2.sh` avisa se o Dockerfile da VER-2 mudar (`I6_DOCKERFILE_BLOB`). A venv precisa do `--system-site-packages` (o `gi` do modo câmera vem do apt).
 - **Fonte desde 04/12/2026 (pedido do usuário; não rodado na placa):** `I6_SOURCE_MODE=camera`, câmera `imx519` do P4 nativo (`/tmp/p4_imx519_shm`, `ipc: host`, `/tmp` só leitura). O `source_id` passa a ser `imx519`, e o A2 (intocado) só liga o `cam0` à catraca. O vídeo de QR abaixo é o modo `direto` (`inf_a2.local.env`).
 - **Entrada:** em modo teste, o I6 lê em laço o `VIDEO_DIR/a2-qr.mp4`, no ritmo do vídeo (`builds/comum/ritmo_video.py`, do P3). O `source_id` é `cam0`, que o `catracas.json` do A2 liga à `catraca-01`.
 - **QR válido para o A2:**

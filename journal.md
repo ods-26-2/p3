@@ -45,6 +45,12 @@ cada pedido** (o mais novo em cima em cada seção).
 
 ## 2. Pedidos do usuário (mais recentes primeiro)
 
+- **04/12 — `inf_a2` com o I6 `442b3cd`** (último da `main`, 12:12: só QR/CODE128/EAN13; Dockerfile igual, base vale).
+- **04/12 — Build do I6 lenta: imagem em base + commit (não rodado na placa).** Análise: o pip só baixa wheels
+  (arm64/cp311 para os quatro pacotes, ~65 MB); o peso é o `apt` do GStreamer `plugins-bad` no cartão SD, refeito a
+  cada commit porque o `builder prune -af` apaga o cache. O `--system-site-packages` **fica** (o `gi` do modo câmera
+  vem do apt). Agora `ods-i6-base:bookworm-1` (uma vez, pip com `opencv-contrib-python-headless<5`) + `ods-i6:<ref>`
+  (só o `leitor.py`). Falta fixar as versões com o `pip freeze` da imagem que funcionou.
 - **04/12 — `inf_a2` com o I6 `bf7bb9a` (último da `main`; não rodado na placa).** Corrige a conversão RG10 da
   câmera do P4 (`>> 2` → `>> 8`, como o `p4_ler.sh`) e traz `I6_SHOW_VIDEO` (desligado no compose). Dockerfile igual;
   imagem nova `ods-i6:bf7bb9a` construída pelo `./inf_a2.sh`. A `develop` só muda o "Analisador de imagem", fora.
