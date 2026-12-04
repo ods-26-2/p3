@@ -1,5 +1,5 @@
 # ODS — build do A2 · Acesso / identificação (VER-2)
-# Montada a partir do código atual (branch develop do a2 e do i6, 13/11/2026), não só do plano 6c.
+# Montada a partir do código atual (branch main do a2 e do i6, 17/11/2026), não só do plano 6c.
 #
 # O que o código do A2 consome hoje:
 #   ods.i6.code_read                      (QR lido pelo I6)
@@ -8,8 +8,8 @@
 # Composição:
 #   a2           liberação de catraca (liberar.py) + API de registros (porta 8001) +
 #                monitor das catracas (porta 8000), num container só, como o VER-2 empacotou
-#   a2-cracha    gerador de crachás/QR (web-app do VER-2, porta 8082); o repo não tem Dockerfile:
-#                o deste compose é do P3
+#   a2-cracha    gerador de crachás/QR e painel administrativo (web-app do VER-2, porta 8082),
+#                com o Dockerfile do VER-2; banco no volume a2-cracha-dados
 #   i6           leitor de QR. Modo "teste" do VER-2: lê I6_CAMERA_URL (arquivo em laço ou
 #                câmera IP). O modo "P4" do I6 espera um socket TCP que o P4 não oferece.
 #   s4           evidência de mídia, lendo VIDEO_DIR/VIDEO_ARQUIVO
@@ -60,23 +60,28 @@ services:
       kafka-topicos: { condition: service_completed_successfully }
 
   a2-cracha:
-    # Gerador de crachás do VER-2 (web-app/). O repo não tem Dockerfile; este é do P3.
-    # O banco SQLite fica dentro da imagem (backend/db/db.db, ao lado do código): recriar o
-    # container volta aos usuários de exemplo. Recado ao VER-2: tornar o caminho configurável.
-    build:
-      context: ${SRC_DIR}/a2/web-app
-      dockerfile_inline: |
-        FROM python:3.11-slim-bookworm
-        ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
-        WORKDIR /app
-        COPY requirements.txt .
-        RUN pip install --no-cache-dir -r requirements.txt
-        COPY backend/ backend/
-        COPY frontend/ frontend/
-        COPY main.py .
-        CMD ["uvicorn", "backend.app:app", "--host", "0.0.0.0", "--port", "8080"]
+    # Gerador de crachás + painel administrativo do VER-2 (web-app/), com o Dockerfile do próprio
+    # VER-2 (multiestágio: compila o frontend React com node:20-alpine e serve tudo pelo FastAPI
+    # na porta 8080). Páginas: /app/ (crachá do usuário) e /admin (login padrão admin/admin123:
+    # troque no primeiro acesso, a senha nova fica no banco, que está no volume).
+    build: ${SRC_DIR}/a2/web-app
     image: ods-a2-cracha:${A2_REF}
     restart: unless-stopped
+    init: true
+    # CONTORNO: o caminho do banco é fixo no código (backend/db/db.db), na mesma pasta do
+    # connection.py; montar um volume ali congelaria o código no volume. O banco vai para o
+    # volume em /dados e o caminho fixo vira um link para ele. O SQLite segue o link, então o
+    # -journal/-wal também ficam no volume. Desfazer quando o VER-2 aceitar o caminho por variável.
+    entrypoint: ["sh", "-c"]
+    command:
+      - ln -sf /dados/db.db /app/backend/db/db.db && exec python main.py
+    environment:
+      PORT: "8080"
+      # Chave da rota /access-event (eventos das catracas para o painel). Sem ela, o web-app gera
+      # uma nova a cada container recriado. Nada no A2 chama essa rota ainda (pendência VER-2).
+      ACCESS_EVENT_KEY: ${A2_ACCESS_EVENT_KEY:-}
+    volumes:
+      - a2-cracha-dados:/dados
     ports:
       - "8082:8080"
 
@@ -160,4 +165,5 @@ services:
 
 volumes:
   a2-dados: {}
+  a2-cracha-dados: {}
   s4-dados: {}

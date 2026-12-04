@@ -28,8 +28,10 @@ checar_entradas() {
 
 pos_subida() {
   checar_http "http://127.0.0.1:8001/docs" "API de registros do A2"
-  checar_http "http://127.0.0.1:8082/" "gerador de crachás"
-  ok "gerador de crachás: http://$JETSON_IP:8082/  ·  registros: http://$JETSON_IP:8001/docs"
+  checar_http "http://127.0.0.1:8082/app/" "gerador de crachás"
+  checar_http "http://127.0.0.1:8082/admin" "painel administrativo dos crachás"
+  ok "crachá: http://$JETSON_IP:8082/app/  ·  painel: http://$JETSON_IP:8082/admin  ·  registros: http://$JETSON_IP:8001/docs"
+  aviso "painel nasce com admin/admin123: troque a senha no primeiro acesso"
 }
 
 testar() {

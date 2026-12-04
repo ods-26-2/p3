@@ -10,7 +10,7 @@ O contexto geral está em [`../README.md`](../README.md); o resultado e a análi
 | Serviço | Imagem | Porta | Observação |
 |---|---|---|---|
 | `a2` | `ods-a2:<A2_REF>` | 8000, 8001 | liberação de catraca (simulada) + API de registros |
-| `a2-cracha` | `ods-a2-cracha:<A2_REF>` | 8082 | gerador de crachás (web-app) |
+| `a2-cracha` | `ods-a2-cracha:<A2_REF>` | 8082 | web-app do VER-2 (Dockerfile próprio): crachá em `/app/`, painel em `/admin` |
 | `i6` | `ods-i6:<I6_REF>` | — | leitor de QR (câmera IP ou arquivo) |
 | `s4` | `ods-s4:<S4_REF>` | 127.0.0.1:18084 | snapshot da entrada |
 
@@ -28,7 +28,7 @@ O fluxo pela API cobre:
 - saúde e registros de acesso.
 - validação de filtro (400) e 404 de inexistente.
 - página de visualização.
-- gerador de crachás.
+- web-app: páginas `/app/` e `/admin`, rotas protegidas recusando pedidos sem login ou chave (401) e aviso se o painel ainda aceita a senha padrão `admin/admin123`.
 
 ## Como executar
 
