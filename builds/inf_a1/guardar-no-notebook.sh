@@ -14,7 +14,7 @@
 # Uma senha só: as chamadas ao ssh dividem uma conexão.
 #
 # A pasta criada tem:
-#   imagens.tar.zst   docker save de ods-i8-publisher no commit do inf_a1.env (a mesma imagem da build inf)
+#   imagens.tar.zst   docker save de ods-i8-servico no commit do inf_a1.env (serviço i8-serve, Dockerfile.servico)
 #   manifesto.txt     commits, imagens (id e tamanho), tamanho descomprimido, origem
 #   inf_a1.env        cópia do .env usado
 #
@@ -56,7 +56,7 @@ set -a
 source ./inf_a1.env
 set +a
 REFS=(I8_REF)
-IMAGENS=("ods-i8-publisher:$I8_REF")
+IMAGENS=("ods-i8-servico:$I8_REF")
 # Sem engine (o I8 não usa GPU)
 ENGINES=()
 ENGINES_DIR=-

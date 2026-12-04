@@ -22,7 +22,7 @@
 #   i3           (linhas da quadra) -> ods.i3.calibration + ods.artifact.published
 #   I6 (inf_a2)  vídeo de QR do A2 -> ods.i6.code_read
 #   I7 (inf_a8)  cam0.mp4 -> ods.i7.plate_read
-#   I8 (inf_a1)  eventos de exemplo -> ods.industria.defeito_classificado
+#   I8 (inf_a1)  i8-serve (modelo real), sessão VER1 do vídeo do I8 -> ods.i8.piece_analysis
 #   i9           ods.i1.detections (+ ods.i3.calibration, ods.artifact.published) -> ods.i9.ppe_compliance
 name: ods-inf
 
@@ -209,7 +209,7 @@ services:
   # Até 27/11 havia aqui um i6 contínuo (QR do P3, source_id cam-inf-qr, que o A2 não reconhece),
   # um i7 e um i8 sob demanda. O A2, o A8 e o A1 da nuvem precisam deles contínuos e no formato
   # deles: são os das builds inf_a2, inf_a8 e inf_a1, com as mesmas imagens (ods-i6, ods-i7-gpu,
-  # ods-i8-publisher). Para voltar, recupere os blocos do histórico do git (commit anterior a
+  # ods-i8-servico desde 03/12/2026). Para voltar, recupere os blocos do histórico do git (commit anterior a
   # "inf sobre as inf_aX") e devolva i6/i7/i8 ao ETAPAS do inf.sh.
 
   # ================================================================ I9 · EPI (VER-3)

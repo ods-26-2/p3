@@ -84,7 +84,7 @@ checar_i1() {
 
 # I6, I7 e I8: os contínuos das builds da nuvem (27/11/2026). build|serviço|o que faz
 NUVEM_SERVICOS=("inf_a2|i6|ods.i6.code_read|I6 QR do A2" "inf_a8|i7|ods.i7.plate_read|I7 placas do A8"
-                "inf_a1|i8|ods.industria.defeito_classificado|I8 peças do A1"
+                "inf_a1|i8|ods.i8.piece_analysis|I8 peças do A1"
                 "inf_i5|i5|ods.i5.transcript|I5 fala do A7")
 # Tópicos dos contínuos que o checar_nuvem achou rodando (o teste só espera por esses)
 NUVEM_RODANDO=()
@@ -240,9 +240,16 @@ testar() {
     echo "-- I5 (áudio no P5 simulado da inf_i5)"; cod_i5=0
     "$ODS_DIR_BUILDS/inf_i5/inf_i5.sh" falar "${INF_I5_AUDIO:-audio4.ogg}" || cod_i5=$?
   fi
+  # I8 (03/12/2026): o i8-serve da inf_a1 só analisa a sessão VER1 com o vídeo do I8 (fila do I1, depois
+  # do pedido acima). Prova completa (contrato, latência): ../inf_a1/inf_a1.sh testar
+  local cod_i8=-1
+  if [[ " ${NUVEM_RODANDO[*]} " == *" ods.i8.piece_analysis "* ]]; then
+    echo "-- I8 (sessão VER1 do vídeo do I8, pela inf_a1)"; cod_i8=0
+    "$ODS_DIR_BUILDS/inf_a1/inf_a1.sh" i1 || cod_i8=$?
+  fi
   # I4 fora: echo "-- I4 (vídeo como webcam)"; rodar i4 i4-video || cod_i4=$?
 
-  # I6, I7 e I8 publicam sozinhos (builds da nuvem): só esperamos as mensagens novas, juntas
+  # I6 e I7 publicam sozinhos; I5 e I8 respondem aos pedidos acima (builds da nuvem): esperamos as novas, juntas
   etapa "Esperando I1/I2/I9 e os contínuos da nuvem (até ${INF_ESPERA_NUVEM_S:-420} s)"
   # Só os contínuos que estão rodando: build ausente já vira FALHOU sem gastar a espera
   esperar_topicos "${INF_ESPERA_NUVEM_S:-420}" ods.i1.detections ods.i2.tracks ods.i9.ppe_compliance \
@@ -292,9 +299,11 @@ testar() {
   if (( d == 0 )); then registrar T-I7 FALHOU "I7 placas (inf_a8, GPU)" "nenhuma leitura (../inf_a8/inf_a8.sh status)"
   elif [[ "$versao_i7" != *-fp16* ]]; then registrar T-I7 FALHOU "I7 placas (inf_a8, GPU)" "$d leituras, mas não em TensorRT (artifact_version=${versao_i7:-?})"
   else registrar T-I7 PASSOU "I7 placas (inf_a8, GPU)" "$d leituras ($versao_i7)"; fi
-  d=$(delta ods.industria.defeito_classificado)
-  if (( d > 0 )); then registrar T-I8 PASSOU "I8 eventos (inf_a1)" "+$d (eventos de exemplo do I8)"
-  else registrar T-I8 FALHOU "I8 eventos (inf_a1)" "nenhum (../inf_a1/inf_a1.sh status)"; fi
+  d=$(delta ods.i8.piece_analysis)
+  if (( cod_i8 < 0 )); then registrar T-I8 FALHOU "I8 peças (inf_a1, modelo real)" "o I8 da inf_a1 não está rodando (../inf_a1/inf_a1.sh)"
+  elif (( cod_i8 != 0 )); then registrar T-I8 FALHOU "I8 peças (inf_a1, modelo real)" "não consegui pedir a sessão VER1 ao I1 (código $cod_i8)"
+  elif (( d > 0 )); then registrar T-I8 PASSOU "I8 peças (inf_a1, modelo real)" "+$d eventos (latência e contrato: ../inf_a1/inf_a1.sh testar)"
+  else registrar T-I8 FALHOU "I8 peças (inf_a1, modelo real)" "nenhum evento (../inf_a1/inf_a1.sh status)"; fi
   d=$(delta ods.i9.ppe_compliance)
   if (( d > 0 )); then registrar T-I9 PASSOU "I9 conformidade de EPI" "$d mensagens"
   elif [[ "$INF_I1_EQUIPE" != VER3 && "$INF_I1_EQUIPE" != VER6 ]]; then registrar T-I9 AVISO "I9 conformidade de EPI" "nenhuma; o I1 rodou $INF_I1_EQUIPE, sem classes de EPI"

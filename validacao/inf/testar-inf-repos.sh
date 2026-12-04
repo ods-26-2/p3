@@ -19,7 +19,7 @@
 #   R-I4  tests/ (pytest) do clone por volume na imagem ods-i4; pytest instalado na hora
 #   R-I6  DetectorQR/test_i6.py (unittest, desde 25/11/2026) do clone por volume na imagem ods-i6
 #   R-I7  o repositório não tem suíte (AVISO)
-#   R-I8  comando padrão da imagem ods-i8-publisher, que é a suíte de contrato e do publicador
+#   R-I8  tests/ do I8 (pytest instalado no /tmp do container) na imagem ods-i8-servico da inf_a1
 #   R-I9  I9/tests (unittest) do clone por volume na imagem ods-i9
 #   (I5 fora da build inf desde 24/11/2026)
 #
@@ -283,13 +283,15 @@ fi
 # ---- I7: sem suíte no repositório ------------------------------------------------------------------
 quer i7 && item R-I7 AVISO "o repositório do I7 não tem suíte de testes (só scripts/consumidor_teste.py, manual)"
 
-# ---- I8: o comando padrão da imagem do publicador é a suíte ---------------------------------------
+# ---- I8: tests/ do repositório, dentro da imagem do serviço (inf_a1, ods-i8-servico desde 03/12/2026) ----
+# A imagem (Dockerfile.servico) copia o repositório inteiro, com os testes, mas não traz o pytest: ele é
+# instalado só no /tmp do container descartável (precisa de internet; requirements-dev do I8: pytest 8).
 if quer i8; then
-  etapa "R-I8 Comando padrão da imagem do serviço i8 (pytest de contrato e do publicador)"
+  etapa "R-I8 I8 tests/ (pytest) na imagem do serviço i8"
   img=$(imagem i8)
   if tem_imagem R-I8 "$img"; then
-    echo "  CMD: $(docker image inspect -f '{{join .Config.Cmd " "}}' "$img" | cut -c1-160)"
-    rodar_suite R-I8 "suíte do Dockerfile.publisher na $img" "$SAIDA/i8.txt" -- --network none "$img"
+    rodar_suite R-I8 "tests/ do I8 na $img" "$SAIDA/i8.txt" -- --entrypoint sh "$img" -c \
+      'pip install -q --disable-pip-version-check --target /tmp/pt "pytest>=8,<9" && PYTHONPATH=/repo:/tmp/pt python -m pytest -q -p no:cacheprovider tests'
   fi
 fi
 
