@@ -6,13 +6,29 @@
 #
 #   inf_i4 (base, outra build)   p4-sim toca o INV2.mp4 -> i4 (ao vivo, modelo geral) -> ods.i4.sign,
 #                                ods.i4.facial_marker. Reaproveitada como está: pyarrow fixado, P4 simulado.
+#                                Desde 04/12/2026 também com o P4 REAL da SIS-2 (I4_FONTE=p4 na inf_i4): o
+#                                vídeo em laço numa sessão só, com ods.session.started no Kafka da placa.
+#   a6-videos  one-shot: COPIA os vídeos A6_VIDEOS da pasta A6_VIDEOS_DIR da placa (a da SIS-2, só leitura)
+#        para o volume a6-videos, montado em /videos no a6 (04/12/2026). A tela do A6 (bc08735, "Pseudo-P6")
+#        toca A6_VIDEO_PATH em laço, sincronizada pelo último ods.session.started (início + 3 s): com o
+#        INV2.mp4 e o P4 real tocando o mesmo vídeo, a tela mostra o quadro que o I4 vê. O padrão do A6
+#        (avatar/saida/traj_f9b74625d5.mp4) não entra na imagem: o .dockerignore da APL-2 tira os .mp4.
 #   a6   tradutor (APL-2): servidor web (porta A6_PORTA) + Kafka. Consome ods.i4.sign, ods.i4.facial_marker,
 #        ods.s6.synthesis.reply, ods.i4.lexicon_capture.reply; publica ods.s6.synthesis.command.
 #        Dockerfile da própria APL-2, com --no-mock (sem o S6/I4 simulado respondendo no Kafka).
 #   s6   síntese de Libras (INV-2), repositório próprio desde 03/12: atende ods.s6.synthesis.command e
 #        responde ods.s6.synthesis.reply (trajetória gravada no volume s6-trajetorias). Dockerfile da INV-2.
 #
-# Mínimo pelo código: o A6 (bc08735) não consome I5, P5 nem S4; a 6c os lista, mas ficam de fora.
+#   Trajetórias do S6 -> A6 (534db9c, 04/12/2026): o A6 copia a trajetória de cada ods.s6.synthesis.reply
+#        para /app/avatar/entry/ (buscar_trajetoria). Ele tenta, nesta ordem, a pasta S6_TRAJECTORY_DIR, um
+#        endereço HTTP e "docker cp S6_CONTAINER:…"; se nada der certo, GERA UMA TRAJETÓRIA SIMULADA no lugar,
+#        sem erro. O "docker cp" de dentro do A6 não funciona aqui (a imagem não tem o cliente docker e o
+#        socket do Docker não é montado: daria ao servidor web da porta A6_PORTA controle da placa). Por
+#        isso o volume s6-trajetorias também é montado no A6, só leitura, em /data/trajectories, com
+#        S6_TRAJECTORY_DIR apontando para ele: o passo 1 acha o arquivo real. Os containers têm nomes fixos
+#        (A6_CONTAINER, S6_CONTAINER) para a cópia em dois passos pela placa: ./a6.sh trajetoria.
+#
+# Mínimo pelo código: o A6 (534db9c) não consome I5, P5 nem S4; a 6c os lista, mas ficam de fora.
 #
 # Limitações conhecidas (defeitos das equipes, sem contorno possível sem editar o código):
 #   - A TELA DO A6 MOSTRA A RESPOSTA DO S6 SIMULADO INTERNO: translate_pt_to_libras (servidor_a6.py) publica
@@ -54,6 +70,8 @@ services:
       args:
         REQS: requirements-s6.txt
     image: ods-s6:${S6_REF:?fixe o commit do s6}
+    # Nome fixo: o "docker cp" de ./a6.sh trajetoria (e o que o A6 tentaria) usa o S6_CONTAINER
+    container_name: ${S6_CONTAINER:?defina S6_CONTAINER}
     restart: unless-stopped
     # O comando do compose da INV-2, com o grupo da placa
     command: ["python", "-u", "bus_service.py",
@@ -65,7 +83,7 @@ services:
       ODS_KAFKA_BOOTSTRAP: ${KAFKA_BROKER}
       PYTHONUNBUFFERED: "1"
     volumes:
-      # Trajetórias (s6://trajectories/<arquivo>). O A6 de hoje não as lê (ver o cabeçalho).
+      # Trajetórias (s6://trajectories/<arquivo>); o A6 as lê pelo mesmo volume (ver o cabeçalho)
       - s6-trajetorias:/data/trajectories
     depends_on:
       kafka-topicos: { condition: service_completed_successfully }
@@ -75,6 +93,8 @@ services:
     build:
       context: ${SRC_DIR}/a6
     image: ods-a6:${A6_REF:?fixe o commit do a6}
+    # Nome fixo: destino do "docker cp" de ./a6.sh trajetoria (A6_CONTAINER)
+    container_name: ${A6_CONTAINER:?defina A6_CONTAINER}
     restart: unless-stopped
     command: ["python", "servidor_a6.py", "--host", "0.0.0.0", "--port", "8080", "--no-mock"]
     environment:
@@ -88,11 +108,55 @@ services:
       # Até o f9bd2d8 a chamada ao Qwen3 era feita dentro do laço do consumidor; no bc08735 ela roda numa
       # thread ao fechar a frase. 60 s (o .env da própria APL-2) segue limitando cada chamada.
       QWEN3_TIMEOUT: "60"
+      # Vídeo da tela (caminho DENTRO do container; o servidor_a6.py aceita caminho absoluto)
+      A6_VIDEO_PATH: ${A6_VIDEO_PATH:-/videos/INV2.mp4}
+      # Trajetórias do S6 (buscar_trajetoria): o passo 1 lê a pasta do volume compartilhado
+      S6_TRAJECTORY_DIR: /data/trajectories
+      # Nomes dos containers (o .env da APL-2 não entra na imagem: passam por aqui). O A6 só usaria o
+      # S6_CONTAINER no "docker cp" (passo 3), que não roda dentro do container (sem cliente docker)
+      S6_CONTAINER: ${S6_CONTAINER}
+      A6_CONTAINER: ${A6_CONTAINER}
+    volumes:
+      # Cópias dos vídeos da placa (a6-videos e ./a6.sh video); o A6 só lê
+      - a6-videos:/videos:ro
+      # Trajetórias que o S6 grava (o mesmo volume do s6), só leitura
+      - s6-trajetorias:/data/trajectories:ro
     ports:
       - "${A6_PORTA:-8086}:8080"
     depends_on:
       kafka-topicos: { condition: service_completed_successfully }
+      a6-videos: { condition: service_completed_successfully }
       s6: { condition: service_started }
+
+  a6-videos:
+    # Copia A6_VIDEOS de A6_VIDEOS_DIR (só leitura, sem criar a pasta) para o volume a6-videos. Só copia o que
+    # mudou (tamanho e data). Roda e termina. Imagem do Kafka (já está na placa), como root para gravar no volume.
+    image: confluentinc/cp-kafka:latest
+    restart: "no"
+    user: "0"
+    network_mode: none
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        for v in $$A6_VIDEOS; do
+          [ -f "/origem/$$v" ] || { echo "[P3] falta $$v em $$A6_VIDEOS_DIR"; exit 1; }
+          a=$$(stat -c '%s %Y' "/origem/$$v"); b=$$(stat -c '%s %Y' "/videos/$$v" 2>/dev/null || true)
+          if [ "$$a" = "$$b" ]; then echo "[P3] $$v já está em /videos"
+          else cp -p "/origem/$$v" "/videos/.$$v.tmp" && mv "/videos/.$$v.tmp" "/videos/$$v" \
+                 && echo "[P3] copiado $$v para /videos" || exit 1; fi
+        done
+        ls -l /videos
+    environment:
+      A6_VIDEOS: ${A6_VIDEOS:-INV2.mp4}
+      A6_VIDEOS_DIR: ${A6_VIDEOS_DIR:?defina A6_VIDEOS_DIR}
+    volumes:
+      - type: bind
+        source: ${A6_VIDEOS_DIR:?defina A6_VIDEOS_DIR}
+        target: /origem
+        read_only: true
+        bind: { create_host_path: false }
+      - a6-videos:/videos
 
 volumes:
   s6-trajetorias:
+  a6-videos:

@@ -15,7 +15,7 @@ p4-sim ──INV2.mp4 (memória compartilhada P4R1)──> i4 ──ods.i4.sign 
 
 | Componente | Repositório e commit | Onde | Observação |
 |---|---|---|---|
-| A6 (APL-2) | `a6` `main` `bc08735` (03/12; antes `f9bd2d8`) | `builds/a6` | Dockerfile da equipe, `--no-mock`, porta 8086 |
+| A6 (APL-2) | `a6` `main` `534db9c` (04/12; antes `bc08735`, `f9bd2d8`) | `builds/a6` | Dockerfile da equipe, `--no-mock`, porta 8086 |
 | S6 (INV-2) | `s6` `main` `6cac9d6` (03/12) | `builds/a6` | Dockerfile da equipe; grupo `S6-synthesis-jetson` |
 | I4 (INV-2) | `i4` `main` `d003f95` (03/12) | `builds/inf_i4` | imagem do P3 (`pyarrow==17.0.0`), modelo geral, `--expr-rules padrao` |
 | P4 | simulado pelo P3 | `builds/inf_i4` | `p4_video_sim.py`, toca o `INV2.mp4` quando pedido |
@@ -102,6 +102,65 @@ Rodar do worktree **`/opt/ods/p3-main`**, só com os scripts da build (sem `./od
 | T-QW | PASSOU ou AVISO | frase em português pela API Qwen3 (precisa de internet na placa) |
 
 O texto dos sinais não é conferido: a INV-2 diz que o modelo geral acerta pouco ao vivo.
+
+## Trajetórias do S6 no A6 e nomes dos containers (A6 `534db9c`, 04/12/2026; ainda não rodado na placa)
+
+O A6 `534db9c` copia a trajetória de cada `ods.s6.synthesis.reply` para `/app/avatar/entry/` (`buscar_trajetoria`,
+em `avatar/servico_avatar.py`). Ordem: pasta `S6_TRAJECTORY_DIR` → HTTP (`S6_TRAJECTORY_BASE_URL`) →
+`docker cp S6_CONTAINER:<pasta>/<arquivo>`. Se nada der certo, **gera uma trajetória simulada no lugar, sem erro**.
+
+- **Nomes fixos:** `A6_CONTAINER=ods-a6` e `S6_CONTAINER=ods-s6` no `a6.env` (`container_name` no compose). O `.env`
+  da APL-2 traz o nome da **imagem** (`ods-s6:<commit>`), que o `docker cp` não aceita; o código tenta antes o que vem
+  antes do `:`, que agora é o nome do container.
+- **O `docker cp` de dentro do A6 não roda:** a imagem não tem o cliente `docker`, e montar o socket do Docker daria
+  ao servidor web (porta 8086) o controle da placa. Em vez disso, o volume `s6-trajetorias` também é montado no A6
+  (só leitura, `/data/trajectories`) com `S6_TRAJECTORY_DIR=/data/trajectories`: o passo 1 acha o arquivo real.
+- **Cópia em dois passos pela placa** (o fluxo com os nomes dos containers), para repor uma trajetória que o A6
+  trocou pela simulada:
+
+  ```bash
+  ./a6.sh trajetoria                    # a última que o S6 gravou
+  ./a6.sh trajetoria s6://trajectories/<arquivo>.json
+  # = docker cp ods-s6:/data/trajectories/<arquivo> <temp>
+  #   docker cp <temp>/<arquivo> ods-a6:/app/avatar/entry/<arquivo>
+  ```
+
+- **Teste:** o **T-A6T** confere se `/app/avatar/entry/<arquivo>` no A6 é igual ao do S6 (PASSOU), se é a simulada
+  (FALHOU, DIFERENTE) ou se não apareceu em 20 s.
+- **Sem Blender na imagem:** depois de copiar, o A6 procuraria o Python do Blender em `.venv/`/`envs/` para gerar o
+  `.glb`; essas pastas saem pelo `.dockerignore`, então o `.glb` não é gerado na placa.
+
+## Vídeo da tela e P4 real (04/12/2026; ainda não rodado na placa)
+
+**Vídeo da tela.** O A6 `bc08735` tem um vídeo na tela ("Pseudo-P6"): toca `A6_VIDEO_PATH` em laço, com a posição
+`(agora − início da sessão − 3 s) % duração`, pelo último `ods.session.started`. O padrão do A6
+(`avatar/saida/traj_f9b74625d5.mp4`) não entra na imagem: o `.dockerignore` da APL-2 tira os `.mp4`.
+
+- O one-shot `a6-videos` **copia** `A6_VIDEOS` (padrão `INV2.mp4`) da pasta `A6_VIDEOS_DIR` (a da SIS-2, só
+  leitura) para o volume `a6-videos`, montado em `/videos` no A6 (só leitura). Copia só o que mudou.
+- `A6_VIDEO_PATH=/videos/INV2.mp4` (no `a6.env`): o caminho **dentro do container**. Para outro vídeo:
+  `./a6.sh video outro.mp4` (nome da pasta da SIS-2) ou `./a6.sh video /caminho/na/placa.mp4`, depois
+  `A6_VIDEO_PATH=/videos/<nome>` no `a6.local.env` e `./a6.sh subir`.
+- `./a6.sh video` sem argumento lista o volume e mostra o `/video/estado` do A6.
+
+**P4 real.** Com `I4_FONTE=p4` na `inf_i4` (ver `validacao/inf_i4/GUIA-BUILD-INF-I4.md`, §3.1), o P4 da SIS-2 toca
+o `INV2.mp4` em laço e publica `ods.session.started`: a tela do A6 fica no mesmo quadro que o I4 vê.
+
+```bash
+cd /opt/ods/p3-main/builds/inf_i4 && echo 'I4_FONTE=p4' >> inf_i4.local.env && ./inf_i4.sh subir
+cd ../a6 && ./a6.sh subir           # cria o volume e copia o INV2.mp4 (one-shot a6-videos)
+./a6.sh p4 iniciar                  # P4 real em laço; a tela sincroniza
+./a6.sh testar                      # com o P4 real: liga por A6_TESTE_P4_S (60 s) e confere também a tela
+./a6.sh p4 parar
+```
+
+Itens novos do `./a6.sh testar`:
+
+| Item | P4 simulado | P4 real | O que confere |
+|---|---|---|---|
+| T-A6V | PASSOU | PASSOU | `/video/estado` com o vídeo e `/video/arquivo` respondendo (200/206) |
+| T-A6P | AVISO | PASSOU | a sessão no `/video/estado` é a do `ods.session.started` do P4 real (o simulado não publica) |
+| T-P4S | P4 simulado tocou até o fim | P4 real tocou a janela inteira em laço | |
 
 ## Na placa
 

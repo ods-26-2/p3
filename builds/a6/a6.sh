@@ -7,6 +7,14 @@
 #   ./a6.sh subir --reconstruir   reconstrói as imagens do A6 e do S6 (a da inf_i4 não)
 #   ./a6.sh tocar [VIDEO]    toca um vídeo no P4 simulado da inf_i4 (padrão: A6_TESTE_VIDEO); os sinais
 #                                  do I4 aparecem no tradutor e no log do A6
+#   ./a6.sh p4 [iniciar [VIDEO]|parar|status]   com I4_FONTE=p4 na inf_i4: o P4 REAL da SIS-2 em laço
+#                                  (= ../inf_i4/inf_i4.sh p4 …); a tela do A6 sincroniza pelo ods.session.started dele
+#   ./a6.sh video [NOME|CAMINHO …]   sem argumento: os vídeos copiados para o A6 (volume a6-videos, /videos) e o
+#                                  que a tela toca; com argumento: copia um vídeo da pasta A6_VIDEOS_DIR (nome) ou
+#                                  de qualquer caminho da placa para /videos (A6_VIDEO_PATH escolhe o da tela)
+#   ./a6.sh trajetoria [REF] copia uma trajetória do S6 para o A6 em dois passos pela placa, com os nomes
+#                                  fixos dos containers (S6_CONTAINER -> pasta temporária -> A6_CONTAINER:
+#                                  /app/avatar/entry/); sem REF, a última que o S6 gravou
 #   ./a6.sh traduzir "TEXTO" pede ao A6 a tradução português -> Libras (o A6 manda o comando ao S6)
 #   ./a6.sh testar           teste da cadeia (S6 real pelo Kafka, vídeo pelo I4 até o A6, contrato com o
 #                                  validador da INV-2) → resultados/aceite-a6-*.txt
@@ -25,7 +33,7 @@
 APP=a6
 SEGREDOS=()
 ETAPAS=("s6 a6")
-ONESHOT=(kafka-topicos)
+ONESHOT=(kafka-topicos a6-videos)
 
 # shellcheck source=../comum/lib.sh
 source "$(dirname "$(readlink -f "$0")")/../comum/lib.sh"
@@ -57,6 +65,13 @@ checar_broker_base() {
 }
 
 base_de_pe() { rodando "ods-$BASE" i4 && rodando "ods-$BASE" p4-sim; }
+
+# Fonte dos quadros do I4 na inf_i4 (I4_FONTE: sim = P4 simulado, p4 = P4 real da SIS-2), como o inf_i4.sh a vê
+fonte_da_base() {
+  ( cd "$BASE_DIR" && set -a && source "./$BASE.env" \
+      && { [[ ! -f "$BASE.local.env" ]] || source "./$BASE.local.env"; } && echo "${I4_FONTE:-sim}" )
+}
+p4_da_base() { "$BASE_DIR/$BASE.sh" p4 "$@"; }
 
 subir_base() {
   checar_broker_base
@@ -116,6 +131,12 @@ pos_subida() {
   done
   if (( n > 0 )); then ok "A6 consumindo no Kafka $KAFKA_BROKER (grupo A6-libras-correcao)"
   else aviso "o grupo A6-libras-correcao não tem consumidor em $KAFKA_BROKER: ./a6.sh log a6"; fi
+  local ve; ve=$(video_estado)
+  if [[ "$ve" == VIDEO\ -* ]]; then aviso "a tela do A6 não acha o vídeo $A6_VIDEO_PATH: ./a6.sh video"
+  else ok "tela do A6 com o vídeo $A6_VIDEO_PATH ($(awk '{ print $2 }' <<<"$ve"))"; fi
+  if [[ "$(fonte_da_base 2>/dev/null)" == p4 ]]; then
+    echo "  fonte do I4: P4 REAL (./a6.sh p4 iniciar|parar|status); a tela sincroniza pelo ods.session.started dele"
+  fi
   echo "  sinais do I4: ./a6.sh tocar · tradução: ./a6.sh traduzir \"texto\" · teste: ./a6.sh testar"
   echo "  Atenção: a tela do A6 mostra a trajetória do S6 simulado interno dele (defeito do A6, ver o compose)."
   return 0
@@ -124,6 +145,87 @@ pos_subida() {
 # ---------------------------------------------------------------- uso
 
 tocar() { "$BASE_DIR/$BASE.sh" tocar "${1:-$A6_TESTE_VIDEO}"; }
+
+# GET /video/estado do A6 → "VIDEO <id ou -> SESSAO <session_id ou -> <início ou ->"
+video_estado() {
+  curl -s -m 5 "$URL_A6/video/estado" 2>/dev/null | python3 -c 'import json, sys
+try: d = json.load(sys.stdin)
+except Exception: print("VIDEO - SESSAO - -"); sys.exit()
+s = d.get("sessao") or {}
+print("VIDEO", d.get("video") or "-", "SESSAO", s.get("session_id") or "-", s.get("published_at") or s.get("started_at") or "-")' 2>/dev/null \
+    || echo "VIDEO - SESSAO - -"
+}
+
+VOL_VIDEOS="${PROJETO}_a6-videos"
+
+# Trajetórias: o S6 grava em /data/trajectories (volume s6-trajetorias); o A6 534db9c as copia para
+# /app/avatar/entry/ (buscar_trajetoria). Pasta no S6 e destino no A6:
+TRAJ_S6=/data/trajectories
+TRAJ_A6=/app/avatar/entry
+
+nome_trajetoria() {   # "s6://trajectories/traj_x.json" -> "traj_x.json" (recusa nome estranho, como o A6)
+  local n=${1%/}; n=${n##*/}
+  [[ "$n" =~ ^[A-Za-z0-9._-]+$ && "$n" != .* ]] || return 1
+  echo "$n"
+}
+
+# A cópia em dois passos pela placa (o "docker cp" do A6 534db9c não roda dentro do container dele):
+#   docker cp $S6_CONTAINER:$TRAJ_S6/<arquivo> <pasta temporária>
+#   docker cp <pasta temporária>/<arquivo> $A6_CONTAINER:$TRAJ_A6/<arquivo>
+# Normalmente desnecessária: o A6 lê o mesmo volume (S6_TRAJECTORY_DIR). Serve para repor uma trajetória
+# que o A6 trocou pela SIMULADA (quando não achou a real, ele gera uma no lugar).
+trajetoria() {   # trajetoria [REF]
+  local nome tmp
+  rodando "$PROJETO" s6 && rodando "$PROJETO" a6 || erro "o S6 e o A6 precisam estar de pé: ./a6.sh subir"
+  if [[ -n "${1:-}" ]]; then nome=$(nome_trajetoria "$1") || erro "trajectory_ref inválido: '$1'"
+  else
+    nome=$(docker exec "$S6_CONTAINER" sh -c "ls -t '$TRAJ_S6' | head -1") || erro "não consegui listar $TRAJ_S6 no $S6_CONTAINER"
+    [[ -n "$nome" ]] || erro "o S6 ainda não gravou nenhuma trajetória (./a6.sh traduzir \"texto\")"
+    nome=$(nome_trajetoria "$nome") || erro "nome inesperado em $TRAJ_S6: '$nome'"
+  fi
+  tmp=$(mktemp -d)
+  if ! docker cp "$S6_CONTAINER:$TRAJ_S6/$nome" "$tmp/$nome"; then
+    rm -rf -- "$tmp"; erro "não achei $TRAJ_S6/$nome no $S6_CONTAINER"
+  fi
+  if ! docker cp "$tmp/$nome" "$A6_CONTAINER:$TRAJ_A6/$nome"; then
+    rm -rf -- "$tmp"; erro "não consegui copiar para $A6_CONTAINER:$TRAJ_A6/$nome"
+  fi
+  rm -rf -- "$tmp"
+  ok "trajetória $nome: $S6_CONTAINER:$TRAJ_S6 → $A6_CONTAINER:$TRAJ_A6 ($(trajetoria_no_a6 "$nome"))"
+}
+
+# A cópia que o A6 tem é a do S6? IGUAL | DIFERENTE (o A6 gerou a simulada) | FALTA | SEM_S6
+trajetoria_no_a6() {   # trajetoria_no_a6 <arquivo>
+  docker exec "$A6_CONTAINER" python -c 'import filecmp, os, sys
+a, b = sys.argv[1] + "/" + sys.argv[3], sys.argv[2] + "/" + sys.argv[3]
+if not os.path.isfile(b): print("SEM_S6")
+elif not os.path.isfile(a): print("FALTA")
+else: print("IGUAL" if filecmp.cmp(a, b, shallow=False) else "DIFERENTE")' "$TRAJ_A6" "$TRAJ_S6" "$1" 2>/dev/null || echo "FALTA"
+}
+
+# Sem argumento: o que há no volume e o que a tela toca. Com argumentos: copia cada vídeo para o volume. Um
+# nome sem "/" vem da pasta A6_VIDEOS_DIR (da SIS-2: lida pelo Docker, só leitura); um caminho, da placa.
+video() {
+  docker volume inspect "$VOL_VIDEOS" >/dev/null 2>&1 || erro "o volume $VOL_VIDEOS ainda não existe: ./a6.sh subir"
+  if (( $# == 0 )); then
+    echo "Vídeos copiados para o A6 (volume $VOL_VIDEOS, /videos no container):"
+    docker run --rm --network none -v "$VOL_VIDEOS:/videos:ro" --entrypoint ls "$KAFKA_IMG" -l /videos | sed 's/^/  /'
+    echo "A tela toca A6_VIDEO_PATH=$A6_VIDEO_PATH · /video/estado: $(video_estado)"
+    return 0
+  fi
+  local a origem nome
+  for a in "$@"; do
+    if [[ "$a" == */* ]]; then origem=$a; [[ "$origem" == /* ]] || origem="$PWD/$origem"
+    else origem="$A6_VIDEOS_DIR/$a"; fi
+    nome=$(basename "$origem")
+    docker run --rm --network none --user 0 --entrypoint sh \
+      --mount "type=bind,source=$origem,target=/origem/$nome,readonly" -v "$VOL_VIDEOS:/videos" \
+      "$KAFKA_IMG" -c "cp -p '/origem/$nome' '/videos/.$nome.tmp' && mv '/videos/.$nome.tmp' '/videos/$nome'" \
+      || erro "não consegui copiar $origem (o arquivo existe e o Docker consegue lê-lo?)"
+    ok "copiado para o A6: /videos/$nome"
+  done
+  echo "  a tela toca A6_VIDEO_PATH ($A6_VIDEO_PATH). Para outro: A6_VIDEO_PATH=/videos/<nome> no a6.local.env e ./a6.sh subir"
+}
 
 # POST /api/translate; grava a resposta do A6 em $2 (ou só mostra)
 pedir_traducao() {   # pedir_traducao <texto> [arquivo]
@@ -209,8 +311,12 @@ testar() {
   ci=$(container_de "ods-$BASE" i4); cp=$(container_de "ods-$BASE" p4-sim)
   esperar_log s6 'S6 ouvindo' 60 || erro "o S6 não está ouvindo (./a6.sh log s6)"
   esperar_http "$URL_A6/" 60 || erro "o A6 não responde em $URL_A6"
-  docker logs "$ci" 2>&1 | grep 'Aguardando frames' >/dev/null || erro "o I4 da $BASE ainda não lê o P4 simulado ($BASE_DIR/$BASE.sh log)"
-  ok "A6, S6 e I4 prontos"
+  local fonte; fonte=$(fonte_da_base) || fonte=sim
+  # Com o P4 real, o I4 só lê depois do "p4 iniciar" (o teste o faz na parte 2)
+  if [[ "$fonte" != p4 ]]; then
+    docker logs "$ci" 2>&1 | grep 'Aguardando frames' >/dev/null || erro "o I4 da $BASE ainda não lê o P4 simulado ($BASE_DIR/$BASE.sh log)"
+  fi
+  ok "A6, S6 e I4 prontos (fonte do I4: $fonte)"
 
   local ts; ts=$(date +%Y%m%d-%H%M%S)
   local rel="resultados/aceite-a6-$ts.txt" pasta="resultados/aceite-a6-$ts"
@@ -248,24 +354,37 @@ testar() {
   read -r _ ra rv rprod rstat rref rfr runk rerr <<<"$(grep '^RESPOSTA ' <<<"$saida_c" || echo "RESPOSTA 0 0 - - - - - validador_não_rodou")"
 
   # ---- 2. vídeo -> I4 -> A6
-  etapa "Tocando $A6_TESTE_VIDEO no P4 simulado da $BASE"
-  local t1 tocou=0
-  t1=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  tocar "$A6_TESTE_VIDEO" || erro "não consegui pedir o vídeo ao P4 simulado"
-  etapa "Esperando o vídeo terminar (no ritmo dele) e mais ${A6_TESTE_FOLGA_S}s"
-  limite=$((SECONDS + 900))
-  while (( SECONDS < limite )); do
-    docker logs --since "$t1" "$cp" 2>&1 | grep "^\[P4-sim\] fim de $A6_TESTE_VIDEO" >/dev/null && { tocou=1; break; }
-    sleep 5
-  done
-  sleep "$A6_TESTE_FOLGA_S"
+  local t1 tocou=0 p4_estava=0 sessao_p4="" p4_desc=""
+  if [[ "$fonte" == p4 ]]; then
+    # P4 REAL: o vídeo em laço numa sessão nova (reinicia o P4 desta build, se rodava; o i4 é reiniciado)
+    p4_da_base pid >/dev/null 2>&1 && { p4_estava=1; p4_da_base parar; }
+    etapa "P4 real da $BASE: $A6_TESTE_VIDEO em laço por ${A6_TESTE_P4_S}s (e mais ${A6_TESTE_FOLGA_S}s)"
+    t1=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    p4_da_base iniciar "$A6_TESTE_VIDEO" || erro "não consegui ligar o P4 real ($BASE_DIR/$BASE.sh p4 status)"
+    sessao_p4=$(p4_da_base sessao 2>/dev/null || true)
+    sleep "$A6_TESTE_P4_S"
+    p4_da_base pid >/dev/null 2>&1 && [[ -n "$sessao_p4" ]] && tocou=1
+    p4_desc="P4 real, sessão ${sessao_p4:-?}, ${A6_TESTE_P4_S}s de laço"
+    sleep "$A6_TESTE_FOLGA_S"
+  else
+    etapa "Tocando $A6_TESTE_VIDEO no P4 simulado da $BASE"
+    t1=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    tocar "$A6_TESTE_VIDEO" || erro "não consegui pedir o vídeo ao P4 simulado"
+    etapa "Esperando o vídeo terminar (no ritmo dele) e mais ${A6_TESTE_FOLGA_S}s"
+    limite=$((SECONDS + 900))
+    while (( SECONDS < limite )); do
+      docker logs --since "$t1" "$cp" 2>&1 | grep "^\[P4-sim\] fim de $A6_TESTE_VIDEO" >/dev/null && { tocou=1; break; }
+      sleep 5
+    done
+    sleep "$A6_TESTE_FOLGA_S"
+  fi
   offsets_brutos > "$pasta/offsets-2.txt"
   local d_sinal d_marc no_a6 descart qwen_ok qwen_err qwen_t1
   d_sinal=$(delta ods.i4.sign "$pasta/offsets-1.txt" "$pasta/offsets-2.txt")
   d_marc=$(delta ods.i4.facial_marker "$pasta/offsets-1.txt" "$pasta/offsets-2.txt")
-  # O A6 chama a API Qwen3 ANTES de registrar cada sinal do I4 (evaluate_incoming_i4_sign, dentro do
-  # laço do consumidor; QWEN3_TIMEOUT 60 s por tentativa, mais novas tentativas em 429/503): espera
-  # o "I4 -> A6" aparecer por até A6_TESTE_A6I_S.
+  # Até o f9bd2d8 o A6 chamava a API Qwen3 ANTES de registrar cada sinal do I4 (dentro do laço do
+  # consumidor); no bc08735 a chamada vai numa thread ao fechar a frase. Espera o "I4 -> A6" por até
+  # A6_TESTE_A6I_S.
   no_a6=0
   if (( d_sinal > 0 )); then
     limite=$((SECONDS + ${A6_TESTE_A6I_S:-180}))
@@ -279,11 +398,19 @@ testar() {
   docker logs --since "$t0" "$c6" > "$pasta/a6.log" 2>&1 || true
   docker logs --since "$t0" "$cs" > "$pasta/s6.log" 2>&1 || true
   docker logs --since "$t1" "$ci" > "$pasta/i4.log" 2>&1 || true
-  docker logs --since "$t1" "$cp" > "$pasta/p4-sim.log" 2>&1 || true
+  if [[ "$fonte" == p4 ]]; then
+    cp "$BASE_DIR/estado/p4-real.log" "$pasta/p4-real.log" 2>/dev/null || true
+  else docker logs --since "$t1" "$cp" > "$pasta/p4-sim.log" 2>&1 || true; fi
   qwen_t1=$(docker logs --since "$t1" "$c6" 2>&1 | grep -c '^\[QWEN3\]' || true)
   descart=$(grep -c 'mensagem descartada' "$pasta/a6.log" || true)
-  qwen_ok=$(grep -c '^\[QWEN3\] Frase em português' "$pasta/a6.log" || true)
+  qwen_ok=$(grep -cE '^\[QWEN3\] Frase (completa )?em português' "$pasta/a6.log" || true)
   qwen_err=$(grep -m1 '^\[QWEN3\] Erro' "$pasta/a6.log" | cut -c1-140 || true)
+  # Tela do A6: vídeo servido e sessão vista (o ods.session.started do P4 real; o simulado não publica)
+  local ve ve_video ve_sessao ve_codigo
+  ve=$(video_estado); ve_video=$(awk '{ print $2 }' <<<"$ve"); ve_sessao=$(awk '{ print $4 }' <<<"$ve")
+  ve_codigo=$(curl -s -o /dev/null -m 10 -r 0-1023 -w '%{http_code}' "$URL_A6/video/arquivo" || true)
+  if [[ "$fonte" == p4 && "$p4_estava" == 0 ]]; then p4_da_base parar || true
+  elif [[ "$fonte" == p4 ]]; then ok "o P4 real fica rodando, como estava antes do teste"; fi
 
   # ---- 3. estado no fim
   local e6 es r6d rsd ga gs ram_depois codigo_web lex
@@ -313,19 +440,46 @@ testar() {
     registrar T-A6R PASSOU "A6 consumiu a resposta do S6 real" "log do A6: Trajetória: $rref"
   elif [[ -z "$rref" || "$rref" == - ]]; then registrar T-A6R FALHOU "A6 consumiu a resposta do S6 real" "sem resposta do S6 para conferir"
   else registrar T-A6R FALHOU "A6 consumiu a resposta do S6 real" "sem 'Trajetória: $rref' no log do A6"; fi
+  # O A6 (534db9c) copia a trajetória numa thread depois da resposta: espera até 20 s
+  local tnome tcopia=FALTA
+  if tnome=$(nome_trajetoria "${rref:--}" 2>/dev/null) && [[ "$rref" != - ]]; then
+    limite=$((SECONDS + 20))
+    while :; do
+      tcopia=$(trajetoria_no_a6 "$tnome")
+      [[ "$tcopia" == FALTA && $SECONDS -lt $limite ]] || break
+      sleep 2
+    done
+    case "$tcopia" in
+      IGUAL) registrar T-A6T PASSOU "A6 pegou a trajetória do S6 real" "$TRAJ_A6/$tnome = $TRAJ_S6/$tnome (volume s6-trajetorias)" ;;
+      DIFERENTE) registrar T-A6T FALHOU "A6 pegou a trajetória do S6 real" "$TRAJ_A6/$tnome difere da do S6: o A6 gerou a SIMULADA (./a6.sh trajetoria $tnome repõe)" ;;
+      SEM_S6) registrar T-A6T FALHOU "A6 pegou a trajetória do S6 real" "o S6 respondeu $rref, mas $TRAJ_S6/$tnome não está no volume" ;;
+      *) registrar T-A6T FALHOU "A6 pegou a trajetória do S6 real" "$TRAJ_A6/$tnome não existe no $A6_CONTAINER em 20 s" ;;
+    esac
+  else registrar T-A6T FALHOU "A6 pegou a trajetória do S6 real" "sem resposta do S6 para conferir"; fi
   if [[ -n "$rref" && "$rref" != - && "$tela_ref" == "$rref" ]]; then
     registrar T-A6M PASSOU "a tela mostra a trajetória do S6 real" "$tela_ref"
   else registrar T-A6M AVISO "a tela mostra a trajetória do S6 real" "a tela usou o S6 SIMULADO do A6 (${tela_ref:-?}); real: ${rref:-?} (defeito do A6)"; fi
-  if (( tocou )); then registrar T-P4S PASSOU "P4 simulado tocou o vídeo" "$(grep -m1 '^\[P4-sim\] fim de ' "$pasta/p4-sim.log" | cut -c1-100)"
+  if [[ "$fonte" == p4 ]]; then
+    if (( tocou )); then registrar T-P4S PASSOU "P4 real tocou o vídeo em laço" "$p4_desc"
+    else registrar T-P4S FALHOU "P4 real tocou o vídeo em laço" "sessão '${sessao_p4:-?}', P4 parado antes do fim da janela ($pasta/p4-real.log)"; fi
+  elif (( tocou )); then registrar T-P4S PASSOU "P4 simulado tocou o vídeo" "$(grep -m1 '^\[P4-sim\] fim de ' "$pasta/p4-sim.log" | cut -c1-100)"
   else registrar T-P4S FALHOU "P4 simulado tocou o vídeo" "sem 'fim de $A6_TESTE_VIDEO' no log do p4-sim em 15 min"; fi
   if (( d_sinal > 0 )); then registrar T-I4 PASSOU "I4 publicou sinais do vídeo" "$d_sinal ods.i4.sign, $d_marc ods.i4.facial_marker"
   else registrar T-I4 FALHOU "I4 publicou sinais do vídeo" "nenhum ods.i4.sign novo ($BASE_DIR/$BASE.sh sinais)"; fi
   if (( no_a6 > 0 )); then registrar T-A6I PASSOU "A6 recebeu os sinais do I4" "$no_a6 sinal(is) no log do A6"
   elif (( d_sinal > 0 && qwen_t1 == 0 )); then
-    registrar T-A6I FALHOU "A6 recebeu os sinais do I4" "nenhum 'I4 -> A6' em ${A6_TESTE_A6I_S:-180}s ($d_sinal publicados) e nenhuma linha [QWEN3]: o A6 ainda esperava a API Qwen3 (chamada antes do registro do sinal)"
+    registrar T-A6I FALHOU "A6 recebeu os sinais do I4" "nenhum 'I4 -> A6' em ${A6_TESTE_A6I_S:-180}s ($d_sinal publicados) e nenhuma linha [QWEN3] (./a6.sh log a6)"
   else registrar T-A6I FALHOU "A6 recebeu os sinais do I4" "nenhum 'I4 -> A6' no log do A6 ($d_sinal publicados; $qwen_t1 linha(s) [QWEN3])"; fi
   if (( descart == 0 )); then registrar T-A6D PASSOU "A6 não descartou mensagens" "0 'mensagem descartada'"
   else registrar T-A6D FALHOU "A6 não descartou mensagens" "$descart; 1ª: $(grep -m1 'mensagem descartada' "$pasta/a6.log" | cut -c1-120)"; fi
+  if [[ "$ve_video" != - && "$ve_codigo" =~ ^20[06]$ ]]; then
+    registrar T-A6V PASSOU "tela do A6 serve o vídeo (A6_VIDEO_PATH)" "$ve_video em $A6_VIDEO_PATH; /video/arquivo HTTP $ve_codigo"
+  else registrar T-A6V FALHOU "tela do A6 serve o vídeo (A6_VIDEO_PATH)" "vídeo '${ve_video}', HTTP ${ve_codigo:-?}: confira ./a6.sh video"; fi
+  if [[ "$fonte" == p4 && -n "$sessao_p4" && "$ve_sessao" == "$sessao_p4" ]]; then
+    registrar T-A6P PASSOU "tela sincronizada pela sessão do P4" "ods.session.started $sessao_p4 no /video/estado"
+  elif [[ "$fonte" == p4 ]]; then
+    registrar T-A6P FALHOU "tela sincronizada pela sessão do P4" "/video/estado com a sessão '${ve_sessao}', P4 '${sessao_p4:-?}'"
+  else registrar T-A6P AVISO "tela sincronizada pela sessão do P4" "P4 simulado: não publica ods.session.started (a tela toca em laço, sem sincronia; ver I4_FONTE=p4)"; fi
   if (( qwen_ok > 0 )); then registrar T-QW PASSOU "frase em português (API Qwen3)" "$qwen_ok frase(s)"
   elif [[ -n "$qwen_err" ]]; then registrar T-QW AVISO "frase em português (API Qwen3)" "$qwen_err"
   else registrar T-QW AVISO "frase em português (API Qwen3)" "nenhuma frase fechada no teste"; fi
@@ -337,7 +491,7 @@ testar() {
   done
   {
     echo "Teste de aceitação da build a6 — $(date '+%Y-%m-%d %H:%M:%S') — $(uname -n)"
-    echo "Kafka: $KAFKA_BROKER · A6 ${A6_REF:0:7}, S6 ${S6_REF:0:7}, I4 $(cd "$BASE_DIR" && sed -n 's/^I4_REF=\(.......\).*/\1/p' "$BASE.env") ($BASE) · texto \"$A6_TESTE_TEXTO\" · vídeo $A6_TESTE_VIDEO · desde $t0"
+    echo "Kafka: $KAFKA_BROKER · A6 ${A6_REF:0:7}, S6 ${S6_REF:0:7}, I4 $(cd "$BASE_DIR" && sed -n 's/^I4_REF=\(.......\).*/\1/p' "$BASE.env") ($BASE) · texto \"$A6_TESTE_TEXTO\" · vídeo $A6_TESTE_VIDEO, fonte do I4 $fonte${p4_desc:+ ($p4_desc)} · tela $A6_VIDEO_PATH · desde $t0"
     echo "Memória disponível: $ram_antes MB → $ram_depois MB"
     echo
     for linha in "${RES[@]}"; do
@@ -489,6 +643,8 @@ status() {
     if [[ -n "$c" ]]; then echo "$s ($p): $(docker inspect -f '{{.State.Status}}, {{.RestartCount}} reinícios' "$c")"
     else echo "$s ($p): ausente"; fi
   done
+  echo "Fonte do I4 ($BASE): $(fonte_da_base 2>/dev/null || echo '?')$([[ "$(fonte_da_base 2>/dev/null)" == p4 ]] && echo " · P4 real: PID $(p4_da_base pid 2>/dev/null || echo 'parado')")"
+  echo "Tela do A6: $A6_VIDEO_PATH · $(video_estado)"
   echo "Consumidores no broker: A6-libras-correcao $(membros_do_grupo A6-libras-correcao), $S6_GROUP_ID $(membros_do_grupo "$S6_GROUP_ID") · tradutor http://$JETSON_IP:${A6_PORTA:-8086}"
   echo "Memória disponível: $(awk '/^MemAvailable/ {print int($2/1024)}' /proc/meminfo) MB"
   echo; df -h /; echo
@@ -504,6 +660,9 @@ status() {
 case "${1:-subir}" in
   subir)    subir_base; ods_principal subir "${2:-}" ;;
   tocar)    shift; tocar "$@" ;;
+  trajetoria) shift; trajetoria "$@" ;;
+  p4)       shift; p4_da_base "$@" ;;
+  video)    shift; video "$@" ;;
   traduzir) shift; traduzir "$*" ;;
   repos)    shift; repos "${1:-todos}" ;;
   log)      shift; dc logs -f --tail 50 "${1:-a6}" ;;

@@ -69,6 +69,55 @@ sudo fstrim -v /                      # depois da 1ª construção (CLAUDE.md §
 **O texto dos sinais não é conferido.** A própria INV-2 diz que o modelo geral acerta "quase zero ao vivo". O relatório
 lista os sinais e a confiança para avaliar com a equipe.
 
+## 3.1 Com o P4 REAL da SIS-2 (`I4_FONTE=p4`, desde 04/12/2026; ainda não rodado na placa)
+
+O simulado continua o padrão. Para o I4 ler o P4 nativo da SIS-2 (`/home/sys2/SIS-2/p4`, `p4_demo.sh` em modo
+`kafka`):
+
+```bash
+cd /opt/ods/p3-main/builds/inf_i4
+echo 'I4_FONTE=p4' >> inf_i4.local.env   # só nesta placa (fora do Git); para voltar, apague a linha
+./inf_i4.sh subir                        # recria o i4: IPC da placa e o /tmp da placa só leitura em /p4host
+./inf_i4.sh testar                       # liga o P4 real por I4_TESTE_P4_S (60 s), confere e o para no fim
+./inf_i4.sh p4 iniciar [VIDEO]           # ou: deixa o P4 real tocando em laço (pede o sudo; roda como sys2)
+./inf_i4.sh p4 status                    # PID, sessão, socket, fonte do i4
+./inf_i4.sh p4 parar
+```
+
+**Como o P4 real difere do simulado** (comparado no código: P4 `3be61c2`, I4 `d003f95`):
+
+| | P4 real | P4 simulado |
+|---|---|---|
+| O que o I4 recebe | `shmsink`, `P4R1`, BGR8, no ritmo do vídeo | igual (ponte `web_shm_publish.py` da INV-2) |
+| Carimbo de tempo | `timestamp` nulo, só `received_at_monotonic_raw_ns` | `timestamp` e `timestamp_monotonic_raw_ns` (o I4 trata os dois) |
+| Sessão | uma só; o vídeo **em laço** sem pausa | uma por toque, com 3 s de pretos no fim |
+| Kafka | `ods.session.started` (uma vez) e `ods.p4.frame` (um por quadro) | nada |
+| Socket | `/tmp/p4_file_shm` da placa, trava `/tmp/p4_demo_file.lock` (um P4 de arquivo por vez) | volume da build |
+| Processo | nativo, `sudo -b -u sys2`, não volta depois de reiniciar a placa | container `unless-stopped` |
+
+**Cuidados:**
+
+- **O I4 não reconecta.** O `ao_vivo.py` abre o socket uma vez. Se o P4 cair ou for reiniciado, o I4 fica sem quadros
+  até o container ser reiniciado. O `p4 iniciar` reinicia o `i4` depois que o socket aparece.
+- **O sinal pode não fechar em laço.** O segmentador do I4 fecha um sinal por mão abaixada, por pessoa perdida
+  (1,5 s) ou por duração (6 s). Com o simulado, o que fechou o sinal na placa foi a cauda de pretos. Em laço, o vídeo
+  volta ao início sem pausa. O **T-I4V** do teste responde a isso.
+- **Sinais sem parar:** em laço, o I4 publica o tempo todo, e o A6 chama a Qwen3 a cada frase fechada. Pare o P4
+  quando não estiver usando.
+- **Trava e socket:** se a SIS-2 (ou o `./inf_a4.sh p4`) estiver com um P4 de arquivo rodando, o `p4 iniciar`
+  recusa. Socket velho de outra execução não é apagado (regra do `sys2`): o comando avisa.
+- **Log:** `estado/p4-real.log` (fora do Git). O P4 imprime um evento a cada 30 quadros: cresce ~1 linha/s.
+
+Resultado esperado do `./inf_i4.sh testar` com o P4 real:
+
+| Item | Esperado | O que confere |
+|---|---|---|
+| T-I4C | PASSOU | `i4` de pé depois do reinício, sem queda |
+| T-P4R | PASSOU | o P4 real tocou a janela inteira, com sessão |
+| T-P4K | PASSOU | `ods.session.started` do P4 (producer `P4`, a sessão dele) no Kafka da placa; e quantos `ods.p4.frame` |
+| T-I4V | **a descobrir** | o I4 fechou sinais com o vídeo em laço |
+| T-I4, T-C1, T-C2 | como no simulado | sinais da sessão do P4 real e contrato |
+
 ## 4. Pendências da INV-2 (34d436c, 02/12; revistas no d003f95, 03/12)
 
 - ~~`abrir_fonte` não existe~~ (resolvido no `fb0c0fc`: `camera_local.py`; o modo CALIBRADO só abre webcam/stream local e recusa arquivo).

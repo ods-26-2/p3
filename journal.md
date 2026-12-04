@@ -45,6 +45,25 @@ cada pedido** (o mais novo em cima em cada seção).
 
 ## 2. Pedidos do usuário (mais recentes primeiro)
 
+- **04/12 — A6 `534db9c` e nomes dos containers.** O A6 novo copia a trajetória do S6 a cada resposta
+  (pasta `S6_TRAJECTORY_DIR` → HTTP → `docker cp S6_CONTAINER:…`; se nada der certo, gera uma **simulada** no lugar).
+  O `.env` da APL-2 traz `A6_CONTAINER`/`S6_CONTAINER` com o nome da imagem. Feito: `A6_REF` `534db9c`; containers
+  com nome fixo `ods-a6`/`ods-s6` (`container_name`, variáveis no `a6.env`); volume `s6-trajetorias` também no A6 (só
+  leitura) com `S6_TRAJECTORY_DIR`, porque o `docker cp` de dentro do A6 não roda (sem cliente docker; o socket não
+  é montado de propósito); `./a6.sh trajetoria` faz a cópia em dois passos pela placa; T-A6T no teste. Só notebook.
+- **04/12 — P4 real como opção na `inf_i4`/`a6` e vídeo da tela do A6.** Pedido: preparar o teste com o P4 real
+  da placa, mantendo o simulado, e copiar o `INV2.mp4` para dentro do container do A6. Feito (só notebook: `bash -n`,
+  `shellcheck` sem avisos novos, YAML, laços do compose em `sh`, parsers com eventos do código do P4 e respostas no
+  formato do A6): `I4_FONTE=sim|p4` na `inf_i4` (padrão `sim`); com `p4`, o i4 usa o IPC e o `/tmp` da placa (só
+  leitura) e `./inf_i4.sh p4 iniciar|parar|status` roda o `p4_demo.sh kafka` da SIS-2 (`sudo -b -u sys2`) com o
+  vídeo em laço e reinicia o i4 (o I4 não reconecta); `./inf_i4.sh testar` e `./a6.sh testar` ganharam o modo P4
+  real (T-P4R, T-P4K; T-A6V, T-A6P). No A6, o one-shot `a6-videos` copia `A6_VIDEOS` da pasta da SIS-2 para o
+  volume `a6-videos` (`/videos`, só leitura), `A6_VIDEO_PATH=/videos/INV2.mp4`, `./a6.sh video`. Achados: o
+  `.dockerignore` da APL-2 tira os `.mp4` da imagem (a tela ficava sem vídeo); o T-QW procurava a linha antiga da
+  Qwen3 (corrigido). Falta rodar na placa.
+- **04/12 — Simulado × P4 real (análise, sem mudanças).** Para o I4, iguais (shmsink, `P4R1`, BGR8, ritmo do
+  vídeo); diferem na sessão (o real toca em laço numa sessão só, sem a cauda de pretos), no Kafka (o real publica
+  `ods.session.started` e `ods.p4.frame`), no socket (`/tmp` da placa, uma instância) e na operação (nativo, `sys2`).
 - **04/12 — A6 no último commit nas builds da placa.** Só a `a6` usa o repositório `a6`: `A6_REF`
   `f9bd2d8` → **`bc08735`** (`main`, 03/12 18:47, "update"). Mudanças do A6: a frase da Qwen3 sai numa
   thread quando a frase fecha (3,5 s sem sinal), não mais antes de registrar cada sinal; assina

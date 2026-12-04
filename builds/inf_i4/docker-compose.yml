@@ -15,6 +15,12 @@
 #               pedido (./inf_i4.sh tocar), em BGR8 no ritmo do vídeo, uma sessão P4 nova a cada vez.
 #       i4      pipeline.live.ao_vivo da INV-2 (o mesmo comando do perfil "jetson" do compose deles),
 #               lendo o P4 simulado pela memória compartilhada, publicando ods.i4.sign/facial_marker.
+#   - Fonte dos quadros (I4_FONTE no inf_i4.env, desde 04/12/2026): "sim" (padrão) = o p4-sim acima;
+#     "p4" = o P4 REAL da SIS-2, nativo na placa (./inf_i4.sh p4 iniciar: p4_demo.sh kafka com o I4_VIDEO
+#     em laço, socket /tmp/p4_file_shm). Com "p4", o inf_i4.sh exporta I4_IPC=host (a memória do shmsink
+#     do P4 fica no /dev/shm da placa), I4_SOCKET=/p4host/p4_file_shm (o I4_P4_DIR da placa, só leitura,
+#     em /p4host) e I4_ESPERA_SOCKET_S=0 (espera o P4 sem prazo). O p4-sim continua de pé, parado.
+#     Sem o inf_i4.sh (docker compose direto), valem os padrões abaixo: o simulado.
 #   - Fora: o S6 (síntese): desde 03/12 tem repositório próprio (s6) e roda na builds/a6, junto do A6.
 #
 # Contornos (sem editar o código do I4; desfazer quando a INV-2 corrigir):
@@ -52,7 +58,8 @@ services:
     entrypoint: ["sh", "-c"]
     command:
       - |
-        for t in ods.i4.sign ods.i4.facial_marker ods.i4.keypoints; do
+        # ods.session.started e ods.p4.frame: o P4 real (I4_FONTE=p4) publica os dois no modo kafka
+        for t in ods.i4.sign ods.i4.facial_marker ods.i4.keypoints ods.session.started ods.p4.frame; do
           kafka-topics --bootstrap-server ${KAFKA_BROKER:?defina KAFKA_BROKER} --create --if-not-exists \
             --topic $$t --partitions 1 --replication-factor 1 || exit 1
         done
@@ -121,28 +128,44 @@ services:
         REQS: requirements-i4.txt
         RESTRICOES: ${I4_RESTRICOES_PIP:-pyarrow==17.0.0}
     restart: unless-stopped
-    ipc: "service:p4-sim"
+    # Simulado: o namespace de IPC do p4-sim. P4 real: o da placa (o inf_i4.sh exporta I4_IPC=host)
+    ipc: ${I4_IPC:-service:p4-sim}
     entrypoint: ["sh", "-c"]
     # O comando do perfil "jetson" da INV-2, com --socket (ver "Contornos") e sem salvar PNGs
     command:
       - |
-        n=0; until [ -S /run/ods/p4_file_shm ] || [ -e /run/ods/p4_file_shm ]; do
-          n=$$((n + 1)); [ $$n -gt 120 ] && { echo "[P3] o p4-sim não criou /run/ods/p4_file_shm"; exit 1; }
+        # O ao_vivo da INV-2 recusa partir sem o socket e NÃO reconecta se o P4 cair: com o P4 real, o
+        # ./inf_i4.sh p4 iniciar reinicia este container depois que o socket aparece.
+        n=0; until [ -S "$$I4_SOCKET" ]; do
+          n=$$((n + 1))
+          [ "$$I4_ESPERA_SOCKET_S" -gt 0 ] && [ $$n -gt "$$I4_ESPERA_SOCKET_S" ] && { echo "[P3] sem o socket $$I4_SOCKET em $${I4_ESPERA_SOCKET_S}s"; exit 1; }
+          [ $$((n % 60)) -eq 1 ] && echo "[P3] esperando o socket do P4 ($$I4_FONTE): $$I4_SOCKET"
           sleep 1
         done
-        echo "[P3] I4 ao vivo: modelo $$I4_MODELO, expressões $$I4_EXPR_REGRAS, Kafka $$ODS_KAFKA_BOOTSTRAP"
+        echo "[P3] I4 ao vivo: fonte $$I4_FONTE ($$I4_SOCKET), modelo $$I4_MODELO, expressões $$I4_EXPR_REGRAS, Kafka $$ODS_KAFKA_BOOTSTRAP"
         exec python -u -m pipeline.live.ao_vivo --model "/models/$$I4_MODELO" --publish \
           --expr-rules "$$I4_EXPR_REGRAS" --min-confidence "$$I4_MIN_CONFIANCA" \
-          --socket /run/ods/p4_file_shm --save-frames-dir ""
+          --socket "$$I4_SOCKET" --save-frames-dir ""
     environment:
       ODS_KAFKA_BOOTSTRAP: ${KAFKA_BROKER}
       PYTHONUNBUFFERED: "1"
       I4_MODELO: ${I4_MODELO:-model_versao_final.pt}
       I4_EXPR_REGRAS: ${I4_EXPR_REGRAS:-padrao}
       I4_MIN_CONFIANCA: ${I4_MIN_CONFIANCA:-0.5}
+      # Fonte dos quadros (ver o cabeçalho); os padrões são os do P4 simulado
+      I4_FONTE: ${I4_FONTE:-sim}
+      I4_SOCKET: ${I4_SOCKET:-/run/ods/p4_file_shm}
+      I4_ESPERA_SOCKET_S: ${I4_ESPERA_SOCKET_S:-120}
     volumes:
       - ${SRC_DIR}/i4/models:/models:ro
       - p4sock:/run/ods
+      # Pasta da placa onde o P4 real cria o socket (I4_P4_DIR, padrão /tmp): só leitura, sem criar a pasta.
+      # Montada também com o simulado (não é usada); o connect() num socket funciona com montagem só leitura.
+      - type: bind
+        source: ${I4_P4_DIR:-/tmp}
+        target: /p4host
+        read_only: true
+        bind: { create_host_path: false }
     depends_on:
       kafka-topicos: { condition: service_completed_successfully }
       # restart: o i4 é recriado junto se o p4-sim for recriado (o namespace de IPC é o dele)
