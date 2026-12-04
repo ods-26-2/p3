@@ -1,10 +1,10 @@
 # Progresso — builds ODS (P3)
 
 ## Estado atual
-- Aplicação em foco: (03/12) build a6 refeita (A6 f9bd2d8 + S6 6cac9d6 sobre a inf_i4 com I4 d003f95, Kafka da placa, INV2.mp4); a8_min removida
+- Aplicação em foco: (03/12 tarde) inf_a1 refeita para o I8 real (02f41dc, i8-serve, piece_analysis, vídeo do I8; sintéticos removidos), só notebook. Antes: (03/12) build a6 refeita (A6 f9bd2d8 + S6 6cac9d6 sobre a inf_i4 com I4 d003f95, Kafka da placa, INV2.mp4); a8_min removida
 - Fase: inf_i5 escrita e simulada no notebook (sem commit, não rodada na placa); a8_min commitada; Docker religado, I7 da inf_a8 de pé (usuário, 01/12)
 - Último resultado: (02/12 noite) reanálise I5 3ecb7fa + P5 ba277fd: compatíveis (simulação, 0 saltos); pytest I5 36/37; defeito resource_tracker (I5 apaga o segmento do P5 ao sair, vale p/ p5_sim); reamostragem bloco a bloco com ruído nas emendas. Nada alterado nas builds. (01/12 noite) I7 7cd86d2 só docs → sem rebuild; I4 29ddb21 não pronto (abrir_fonte inexistente, sem calibrações). Antes: inf 8/0/2, inf_a8 5/0/0 (I7 9e24056), inf_a2 5/0/0, inf_a1 3/0/0; tudo running, 0 reinícios; evidências versionadas; situacao_componentes.md, journal e CLAUDE.md atualizados (sem commit)
-- Próximo passo: (03/12 noite) na placa: a8_min/limpar.sh --imagens ANTES de atualizar o p3-main; depois ./a6.sh e ./a6.sh testar (guia validacao/a6/GUIA-BUILD-A6.md). Commit pendente (usuário). Antes: (02/12) decidir com o usuário: build a6 (com S6/I4), refixar I5/P5 real na inf_i5, I8 piece_analysis na inf_a1, I4 fb0c0fc na inf_i4. Placa: atualizar o p3-main, ./inf_a4.sh (constrói ods-i1-gpu:768881c, I1 feat/cpu-gpu-prefetch) e ./inf_a4.sh testar; comparar quadros/s com o 3b2a9cc; depois remover a imagem ods-i1-gpu:3b2a9cc se o teste passar. Antes: recompilar o decoder do Whisper em precisão mista (sugestão, não feita)
+- Próximo passo: (04/12) inf_a4 com I1 0aa2c55 PASSOU 10/0/0 na placa; falta conferir o /tmp no i1 (./inf_a4.sh status) e ./inf_a4.sh p4 com o P4 tocando; commit da evidência (usuário). Antes: (03/12 noite) na placa, junto com o I1 0aa2c55: ./inf_a4.sh recria o i1 com /tmp:/tmp:ro; ./inf_a4.sh status (socket + montagem); com o P4 tocando, ./inf_a4.sh p4. (03/12 noite, I1 0aa2c55) na placa: ./inf_a4.sh (imagem ods-i1-gpu:0aa2c55 + engine app-industry-1.1.0, ~7 min; df/prune/fstrim) e ./inf_a4.sh testar; depois ./inf_a1.sh testar. Commit pendente (usuário). Antes: (03/12, I8) na placa: ./inf_a1.sh (constrói ods-i8-servico; df antes/depois, builder prune, fstrim) e ./inf_a1.sh testar com a inf_a4 de pé (guia validacao/inf_a1); devolver a latência à VER-1; confirmar com a VER-1 o I8_ARTIFACT_VERSION. Commit pendente (usuário). Antes: (03/12 noite) na placa: a8_min/limpar.sh --imagens ANTES de atualizar o p3-main; depois ./a6.sh e ./a6.sh testar (guia validacao/a6/GUIA-BUILD-A6.md). Commit pendente (usuário). Antes: (03/12) medir o I1 768881c com 2 sessões de 900 quadros (./inf_a4.sh i1 INV1 900, duas vezes) e decidir se remove a imagem ods-i1-gpu:3b2a9cc; sugestão pendente: kafka-topicos com tentativas e só aviso. Outros (02/12): build a6, refixar I5/P5 real na inf_i5, I8 piece_analysis na inf_a1, I4 fb0c0fc na inf_i4; Whisper em precisão mista
 - Bloqueios / perguntas abertas ao usuário: disco 12 GB livres desde a limpeza de 01/12 (era 4,2 GB); clone da placa na branch "provas" (commit local 11fb3b2) — decidir; commit da inf_i5 — decidir; chave AES do A2 da nuvem = a de teste (02/12, web-app fixo); quem publica ods.p5.audio_chunk; P5 sem serviço (relido 01/12): simulado na inf_i5, recado à SIS-2 pendente; i6.image_analysis não é da placa (02/12); builds/a2 com alterações antigas sem commit
 - Continuidade: journal.md (raiz) = retrato do projeto, atualizar a cada pedido; situacao_componentes.md (raiz) = estado por componente da inf.
 
@@ -743,6 +743,11 @@
 - ./inf_a4.sh testar saiu calado depois de checar_i1_permanente: c1=$(container_i1) com "{ dc ps -q; dc ps -aq; } | head -1" → SIGPIPE 141 + pipefail + set -e (reproduzido). Corrigido com awk 'NR == 1' em container_i1 (inf_a4, i1) e container_de (a8_min, inf, inf_a1, inf_a8, inf_i4, inf_i5). Teste com docker falso: devolve o rodando, saída 0. bash -n OK. Sem commit.
 - Sugestão pendente: kafka-topicos com novas tentativas e só aviso, para não deixar o i1 em Created.
 
+### 2026-12-03 — inf_a4 testar com o I1 768881c: 10/0/0
+- Relatório 12:01 (placa, nuvem): PASSOU 10/0/0; Commits I1 768881c; T-I1S leu a linha do log (correção do container OK): 150 quadros, 10.19 s (14.7 fps), decode 12.3, pre 7.6, infer 18.8, pub 1.9 ms. Memória 4026 → 3558 MB.
+- Leitura: 10,2 s incluem a carga da engine/contexto CUDA da 1ª sessão do container novo (o 3b2a9cc antigo, já aquecido, fez 150 quadros INV1 em ~5,7 s de Carregando→encerrada). Teto com prefetch ~45–50 q/s (CPU ~20 ms em paralelo com GPU ~19 ms). Medir com sessões longas.
+- Evidência: validacao/inf_a4/evidencias/aceite-inf_a4-20261203-120016.txt. Docs: CLAUDE.md, situacao_componentes, journal.
+
 ### 2026-12-03 16:30 — pedido: A4/A6 inteiro só na Jetson (I4, S6, A6, S4 "prontos")
 - Pedido: analisar i4, s6, "a4" e s4 no GitHub; ver se dá para subir a cadeia inteira só na Jetson. I4/S6 são da cadeia do A6 (o A4 não consome I4 nem S6): analisado o A6, com uma linha sobre o A4; perguntar ao usuário qual era.
 - Máquina: notebook (argenti). Nada alterado nas builds. Clones em scratchpad (rep2/; o i4 lido pela API, clone lento).
@@ -761,6 +766,20 @@
 - Validação (notebook): A6↔S6 e I4→A6 com código real (validadores das duas pontas); servidor real do A6 (GET / 200, POST /api/translate com MID/glosas/ref do mock); achado: kafka_connected=true com broker inalcançável → teste usa membros do grupo; testar com docker/curl falsos: bom 11/0/1 (T-A6M AVISO); compose YAML+interpolação ok. docker compose config real NÃO (download do binário negado pela permissão); shellcheck ausente.
 - Placa: a8_min/limpar.sh --imagens ANTES do git checkout; rm -rf builds/a8_min depois (secrets e resultados fora do Git).
 - Commit c88a732 (03/12): só esta tarefa (A6, inf_i4, a8_min, docs). Ficaram fora, sem commit: alterações antigas do builds/a2 e validacao/a2, trechos da inf_a4/I1 768881c no CLAUDE/journal/situacao/PROGRESSO, a evidência aceite-inf_a4-20261203-120016.txt e o s6.git/. Sem push.
+
+### 2026-12-03 17:40 — I8 main 02f41dc (sprint 4, modelo real): análise e decisões para a inf_a1
+- Pedido: VER-1 avisou que o I8 tem modelo treinado e o serviço i8-serve; analisar e, se preciso, atualizar a inf_a1 (registrar só as informações úteis, não a mensagem).
+- I8 main 02f41dc (03/12 12:03): Dockerfile.servico (debian bookworm, torch CPU, GStreamer shmsrc, ResNet18 baixado no build, USER 1000, CMD python -m scripts.serve); lê ods.i1.detections (classe peca, I8_SOURCE_ID opcional), quadros do SHM do P4 (/tmp/p4_file_shm, P4R1 BGR8) OU de arquivo (I8_VIDEO: N-ésimo quadro lido, como o I1); publica um evento por detecção; KAFKA_TOPIC escolhe contrato (piece_analysis → 1.0 B1; defeito_classificado → 2.0); produtor cria o tópico (KAFKA_AUTO_CREATE_TOPIC=1); grupo VER-1-I8-Servico, latest; falha de entrega derruba (restart). Artefatos models/*sprint4-001* (iguais aos de reports/sprint4-001/artefatos; o README ainda mostra os csv-001). I8_ARTIFACT_VERSION obrigatório sem valor sugerido para sprint4 (P3 usa composition-sprint4-001; confirmar com VER-1).
+- Modelo: caixa_papelao, treinado com 20 fotos + VER1.mp4 DO REPOSITÓRIO DO I8 (dataset/real/VER1/VER1.mp4, 1280x720, 24 fps, 10 s, 7 caixas, sha256 94300ff7…), DIFERENTE do assets/VER1.mp4 do P3 (4K, d588c1f7…). Rótulos pendentes de revisão; política provisória; latência no notebook 33,8 ms média/37,4 p95 (falta a da placa).
+- Conferido no notebook: evento 1.0 e 2.0 montados pelo builder do I8 passam no validate_piece_analysis do A1 main 276cd43 (4 resultados × 2 versões); A1 main consome os dois tópicos (KAFKA_TOPICS padrão) → piece_analysis não exige mudança de código de grupo nenhum. I1 768881c: session_id UUID v4 e source_id aceitos no START; quadros do arquivo numerados pelo índice absoluto (com grab) = o I8.
+- Decisões do usuário (03/12): tópico ods.i8.piece_analysis (só se não exigir mudança de código de grupo: não exige); quadros pelo vídeo do I8 (VER1-i8.mp4 em VIDEO_DIR, I1 pedido com ele); REMOVER o publicador de exemplos sintéticos.
+- Próximo: reescrever inf_a1 (env, compose, inf_a1.sh com teste de latência), ajustar inf.sh (T-I8) e testar-inf-repos (R-I8), guia, CLAUDE.md, journal, situacao_componentes.
+
+### 2026-12-03 18:30 — inf_a1 refeita para o I8 real (só notebook)
+- Feito: inf_a1.env (I8 02f41dc, A1 276cd43, tópico ods.i8.piece_analysis, modelos sprint4-001, I8_ARTIFACT_VERSION composition-sprint4-001, I8_SOURCE_ID VER1-esteira, I8_VIDEO_ARQ VER1-i8.mp4, INF_I1_QUADROS 240, espera 300 s, I8_BENCH_REPETICOES 30; sem I8_INTERVALO_S); compose (i8 = Dockerfile.servico, ods-i8-servico:<ref>, modo arquivo, VIDEO_DIR ro sem criar, taxonomia ro; sem ipc host); inf_a1.sh (copiar_video por git show do commit fixado; pedir_i1 com source/source_id/session_id UUID; testar: T-I8C, T-I1, T-I8, T-C1, T-I8R, T-I8L latência I1→I8 pelo CreateTime do broker + published_at−captured_at + vazão, T-I8B benchmark scripts.benchmark na imagem; subcomandos latencia e video); contrato/analisar_i8.py (novo; validar_a1.py removido); limpar.sh, local.env.exemplo, guardar-no-notebook.sh (imagem nova); inf/inf.sh (T-I8 pede a sessão pela inf_a1 e conta piece_analysis; NUVEM_SERVICOS); inf/docker-compose.yml (comentários); validacao/inf/testar-inf-repos.sh (R-I8 = pytest de tests/ na imagem, pip no /tmp); guia, CLAUDE.md, journal, situacao_componentes.
+- Validado (notebook): bash -n (inf_a1.sh, limpar, guardar, subir, inf.sh, testar-inf-repos); YAML + interpolação do compose; pyflakes do analisar_i8.py; analisar_i8.py contra mensagens simuladas (160/160 no validador do A1, outra sessão e classe ball filtradas); testes do I8 sem torch 37 passed/1 skipped. Não feito: docker compose config, shellcheck (ausentes), build e execução na placa.
+- Mantido: builds/a1 (ods-i8-publisher:051851f + comum/i8/publicar_exemplos.py) sem mudança.
+- Próximo: placa (ver Estado atual).
 
 ### 2026-12-03 18:30 — a6 na placa: 8/2/2; cauda de quadros pretos no P4 simulado
 - Resultado (usuário, placa, Kafka da placa): PASSOU 8, FALHOU 2 (T-I4, T-A6I), AVISO 2 (T-A6M, T-QW). A6↔S6 real ok. I4: 0 ods.i4.sign; P4-sim tocou 104 quadros.
@@ -825,3 +844,86 @@
 - Feito: R-I5 removido do a6.sh (suite_i5, ref_de, opção i5), do MANUAL, do guia e do README; resumir_i5.py (não commitado) apagado. a6.sh igual ao bb3b5a5 + 1 comentário. `./a6.sh repos i5` recusado (simulado).
 - Evidência da execução única mantida: validacao/a6/evidencias/repos-a6-20261203-201220.txt.
 - Próximo: commit quando pedido.
+
+### 2026-12-03 22:30 — pedido: I1 no commit mais novo da feat/cpu-gpu-prefetch
+- Feito: git ls-remote → 0aa2c55 (03/12 21:54, girafinos) = 768881c + 49c3258 (app-industry 1.1.0 + modo benchmark no demo_kafka_bus.py) + 0aa2c55 (realtime_sync espera quando adiantado; docs). develop 140ac9d segue 3 atrás (0 à frente). Dockerfile.jetson e requisitos iguais. Orquestrador: VER1 → app-industry 1.1.0.
+- ONNX 1.1.0: sha256 822cfc0d… confere com o metadata; opset 12, entrada [1,3,640,640], saída [1,5,8400], como o 1.0.0. Metadata: FP32, avaliação "Esteira_Industria.mp4" 240/240 quadros.
+- Suíte do I1 (venv-i1 no scratchpad, numpy 1.26.4, OpenCV 4.11, p2 0.2.0a1): 54 passed, 1 failed (test_05, ultralytics, como antes).
+- Arquivos: builds/i1/i1.env e builds/inf_a4/inf_a4.env (I1_REF 0aa2c55…, I1_PACOTES app-industry/1.1.0), comentário do prefetch nos dois compose, GUIA-BUILD-I1.md, GUIA-BUILD-INF-A4.md, CLAUDE.md, journal.md, situacao_componentes.md. bash -n ok. Scripts do P3 tratam I1_PACOTES de forma genérica (subir compila a engine que falta).
+- Próximo: placa (ver Estado atual). Engine app-industry-1.0.0 e imagem ods-i1-gpu:768881c podem sair depois de validar.
+
+### 2026-12-03 23:10 — recado de grupo: I1 da inf_a4 não vê o socket do P4 (0 quadros)
+- Pedido: I1_P4_DIR=/tmp no compose, recriar o container, conferir permissão do socket /tmp/p4_file_shm.
+- Análise: I1 lê o P4 por shmsrc do GStreamer (I1/detector/ingestion.py): socket /tmp/p4_file_shm + segmento em /dev/shm (ipc: host já existia). inf_a4 montava /var/lib/ods/p4-shm em /tmp; o /tmp da placa só pelo contorno do ./inf_a4.sh p4 (local.env). I1 não grava em /tmp no código. Imagem sem USER e compose sem user: → root, permissão do socket não barra.
+- Teste no notebook (sem acesso ao docker): unshare -rm + bind ro → connect() num socket AF_UNIX funciona, escrita dá EROFS.
+- Feito: inf_a4.env I1_P4_DIR=/tmp (era /var/lib/ods/p4-shm); compose: bind longo read_only + create_host_path false; inf_a4.sh: checar_socket_p4 [--so-placa] (antes do up só o socket; no pos_subida e no status também a montagem e docker exec test -S); p4_ligar_tmp e recriar_i1 removidos; p4 sem o contorno (erro se o I1 não vê /tmp); --desfazer só limpa as linhas antigas do local.env. Guia inf_a4, CLAUDE.md, journal, situacao atualizados. builds/i1 (parado) não mudou.
+- Validação: bash -n, YAML (pyyaml do venv-i1), função com docker falso: 3 cenários (bom; container antigo → AVISO; env antigo sem socket). Sem shellcheck nem docker compose config aqui.
+
+### 2026-12-03 23:30 — commit I1/inf_a4
+- Commit 00308a4 (local, sem push): I1 0aa2c55 + I1_P4_DIR=/tmp ro na inf_a4 + evidência aceite-inf_a4-20261203-120016. Só os trechos de I1/inf_a4 de CLAUDE.md, journal.md e situacao_componentes.md; inf_a1, a2, inf e temp/ continuam sem commit.
+
+### 2026-12-03 23:50 — análise: outros I's com o mesmo defeito do socket do P4 (I1_P4_DIR)
+- Pedido: ver se outros I's que leem memória compartilhada têm o mesmo problema da inf_a4 (socket do P4 nativo em /tmp da placa invisível no container).
+- Código conferido nos commits fixados (clones no scratchpad): I7 9e24056 (scripts/fonte_p4.py, /tmp/p4_file_shm, --p4), I8 02f41dc (serve.py --shm-socket, I8_P4_SHM=/tmp/p4_file_shm), I6 89143c9 (leitor.py: "video" = /tmp/VER2), I4 d003f95 (p4_smh_reader.py, /tmp/p4_*_shm; --socket), I9 249ac83 e main 7d283c1 (sem shmsrc), I2/I3 (não leem quadros).
+- Resultado:
+  - builds/i1 (I1 permanente): MESMO DEFEITO, idêntico: I1_P4_DIR=/var/lib/ods/p4-shm montado em /tmp (rw). Nenhuma build cria socket nessa pasta (a3/a4/a5/a8 usam volume nomeado p4-shm interno) → "source": "video" dá 0 quadros. Não corrigido (aguarda usuário).
+  - inf_a8 (I7), inf_a1 (I8), inf_a2 (I6): latente. Rodam de vídeo/arquivo (I7 --video, I8 I8_VIDEO, I6 I6_TEST_MODE→direto), sem ipc host nem /tmp. Ao passar para o P4 nativo, precisam de ipc: host + /tmp da placa ro (create_host_path false), como a inf_a4. I6 ainda tem defeito próprio: socket "video" = /tmp/VER2 (recado VER-2 já existe).
+  - inf_i4 / a6 (I4): não afetado: P4 simulado no mesmo compose, socket /run/ods/p4_file_shm, ipc service:p4-sim, coerente.
+  - inf_i5 (I5): não afetado: P5 (segmento POSIX em /dev/shm, sem socket); I5_IPC=host basta para P5 nativo (ressalva: resource_tracker do I5 apagaria o segmento da SIS-2).
+  - a3/a4/a5/a8 (apps antigas): coerentes por dentro (P4 próprio + volume p4-shm); não veem P4 nativo, por desenho.
+- Próximo: se o usuário pedir, aplicar no builds/i1 a mesma correção da inf_a4.
+
+### 2026-12-04 — placa: subida da inf_a4 com o I1 0aa2c55 parou no disco
+- Imagem ods-i1-gpu:0aa2c55 construída; o subir parou em "só 3 GB livres (mínimo 4)": i1 NÃO recriado (segue o 768881c, Up 11 h, /tmp = /var/lib/ods/p4-shm rw, como o status avisou), engine app-industry-1.1.0 não compilada; testar recusou (falta a engine). builder prune 0 B, fstrim 544 MiB; 2,6 GB livres (96%).
+- Medida do prefetch (768881c, sessões longas pedidas por alguém em 04/12 00:22–01:06Z): VER3 600 quadros 78,3 fps; 1536 quadros 80,1 e 81,0 fps; VER6 3325 quadros 83,7 fps; decode 7,2 / pre 4,6 / infer 9,2 / pub 1,2 ms. Antes (3b2a9cc, 14/11): ~25 fps. Uma sessão VER3 00:12Z deu error com 0 quadros em 0,07 s (causa não vista).
+- kafka-topicos da inf_a4: Exited (1) há 11 h (queda do Kafka da nuvem de 03/12); o i1 está de pé.
+- Próximo: o usuário listar imagens/containers (docker images + ps -a) para escolher o que remover; candidatas: ods-i1-gpu:3b2a9cc (só a5/a8, paradas), sobras da a8_min se o limpar não rodou, engine app-industry-1.0.0; a 768881c só sai depois de recriar o i1.
+
+### 2026-12-04 — imagens da placa (lista do usuário) e plano de limpeza
+- Sem container: ods-i1-gpu:3b2a9cc (só a5/a8 .env), ods-i2:5283d60 (a3/a4/a5/a8), ods-i3:ac28d374 (a4/a8), ods-i6:86ae5d7 (a2), ods-i5-gpu:aabe73b (inf_i5 parada), ods-i9:249ac83 (container exited; I9 na nuvem). Builds de app da placa estão paradas (apps na nuvem): reconstruíveis.
+- Em uso: i1 768881c (inf_a4), i2 5f4957c, i4-p3, a6, s6, i7-gpu, i8-publisher 051851f, i6 89143c9, kafka. Não tocar: l4t-*, ods/base-gpu, apache/kafka e python:3.11 (origem não conferida), postgres/a1-db (outro grupo), mysql:8.4 (a8-mysql com banco).
+- Engines aparecem com 4,0K no du: pastas 0700 root (p2-build), não vazias.
+- Proposto: passo A rmi 3b2a9cc + i2 5283d60 + i3 ac28d374 + i6 86ae5d7; se ≥4 GB, ./inf_a4.sh; depois rmi 768881c + fstrim. Passo B (se faltar, com o ok do usuário): ods-i5-gpu:aabe73b.
+
+### 2026-12-04 — inf_a4 com o I1 0aa2c55 na placa: PASSOU 10/0/0
+- Passo A da limpeza feito (3b2a9cc, i2 5283d60, i3 ac28d374, i6 86ae5d7) → ./inf_a4.sh (engine app-industry-1.1.0 compilada, i1 recriado) → testar 10/0/0 (aceite-inf_a4-20261203-224515.txt, copiado para validacao/inf_a4/evidencias). 1ª sessão: 150 quadros em 5,79 s com carga, decode 8,6 / pre 9,0 / infer 19,1 / pub 1,0 ms.
+- Depois: rmi 768881c, rm engine app-industry-1.0.0, fstrim 2 GiB → 6,2 GB livres (90%).
+- Não visto: saída do status com a montagem /tmp ro.
+
+### 2026-12-04 — commits das mudanças pendentes
+- c4ed9be inf_a1 (I8 real) + inf (T-I8) + testar-inf-repos (R-I8) + docs (inclui a análise "Outros I's" de outra sessão); f1c641d a2 (17/11, main 19ead4e). Sem push. Fora: temp/, s6.git/.
+- Procedimento dado: inf_a1 na placa (inf_a4 de pé; df; ./inf_a1.sh; prune; testar; latencia; rmi ods-i8-publisher:051851f depois; fstrim). a2: não rodar agora (A2 na nuvem; I6 vem da inf_a2).
+
+### 2026-12-04 — inf_a1: build do I8 falhou na placa (pip do bookworm)
+- Erro: RUN pip install --index-url .../whl/cpu torch torchvision → typing_extensions 4.16.0 "inconsistent Name" → sdist → flit_core ausente no índice. pip do venv bookworm = 23.0.1.
+- Reproduzido (venv pip 23.0.1, pip download do índice cpu): mesmo erro. pip 26.3: wheel baixa; dry-run aarch64/cp311 resolve torch 2.15.0+cpu, torchvision 0.29.2+cpu, numpy 2.4.6, pillow 13 (o RUN seguinte rebaixa para <12, como na receita).
+- Contorno: compose i8 com dockerfile_inline = Dockerfile.servico do 02f41dc + RUN pip install "pip==26.3" ($$PATH escapado). Comparação linha a linha: só essa linha a mais. Docs: CLAUDE.md (inf_a1 e pendência VER-1), guia inf_a1, journal.
+- Próximo: commit; na placa ./inf_a1.sh e testar.
+
+### 2026-12-04 — inf_a1 na placa: PASSOU 7/0/0; pergunta sobre a8_min
+- aceite-inf_a1-20261203-233536.txt copiado para validacao/inf_a1/evidencias. I1 VER1 467 peca/240 quadros 69 fps; I8 467 eventos, 0 descartados, 467/467 válidos A1; C 224 / NC 225 / U 18; latência p50 65 s, p95 123 s, máx 129 s; 3,5 eventos/s; benchmark 116 ms/peça. Para a VER-1: devolver a latência (fila por CPU; I8_FRAME_STRIDE=2 alivia).
+- rmi ods-i8-publisher, fstrim 1,3 GiB → 4,1 GB livres.
+- a8_min: removida do repo em 03/12 (c88a732) e as imagens da placa (não aparecem no docker images). Recriar: restaurar de c88a732^, imagens node:22-alpine backend + frontend Expo (npm ci) ~1 GB + cache durante o build; mysql:8.4 já existe. Com 4,1 GB não cabe na regra dos 4 GB.
+
+### 2026-12-04 — liberar disco sem tirar imagem que será usada
+- docker rm ods-inf-i9-1 feito. Imagens somam ~10–12 GB de conteúdo; o resto dos 53 GB está fora das imagens (SO, /var/lib/containerd, volumes, clones, caches, /home/sys2).
+- Pedido ao usuário: du por pasta (-x), volumes (docker system df -v), journal, swap, snaps. Já sabido: /opt/ods/src/i1.quebrado-20261203 (do P3) pode sair.
+- Diagnóstico (04/12): / 52G = /usr 15G, /var 27G (containerd 20G, ods 1,9G, volumes 742M, log 277M, journal 160M; ~4G não explicados), /opt 4,5G (clones+p3 ~1,9G; ~2,6G não explicados), /home 5,6G (sys2 4,4G intocável, ods 1,2G). Volumes: só os MySQL pesam (a8_min 206M, a8 206M, a8_mysql_data 206M de outro container). Snaps com revisões disabled (core24, gnome-46-2404, snapd). zram, sem swapfile.
+- Seguros já: volumes ods-inf_i7-saidas/ods-inf_i7-cache/ods-inf_i5-cache (a inf não os declara mais), journal vacuum. Pedido 2º diagnóstico: /opt e /var em 2 níveis, /home/ods, /var/lib/snapd.
+- 2º diagnóstico (04/12): /var/lib/flatpak 2,1G; /var/lib/snapd 1,6G (cache = hardlinks dos .snap; revisões disabled core24_2125 65M, gnome-46-2404_154 580M, snapd_28255 40M ≈ 685M; nenhum snap de aplicativo na lista); /opt/nvidia 2,4G (nsight-compute 919M, nsight-systems 818M, nsight-graphics 492M, vpi3); /opt/ota_package 343M; /var/crash 53M; /var/lib/apt 344M; ~/.vscode-server 626M. docker system df: imagens reclaimable 12G (todas as sem container; o usuário quer manter), volumes 447M.
+- Proposto: A seguro (volumes inf antigos, journal, crash, apt clean, snaps disabled, flatpak --unused, VS Code antigo, fstrim) ~1–1,5G; B com a SIS-1 (nsight 2,2G, runtimes snap sem app, ota_package); C decisão (MySQL a8_min e a8, 412M).
+- Limpeza A feita (04/12): snaps disabled removidos, crash/apt limpos, fstrim 1,2 GiB → 4,9 GB livres. Volumes ods-inf_i7-*/i5-cache "no such volume" (irrelevante, ~10 MB). Journal fica em /run (RAM): não conta no disco. Flatpak: nada sem uso (Firefox e Snapshot usam os runtimes). Usuário: JetPack e snaps de runtime NÃO saem (memória salva); removeu ~/yolo11n-pkg.
+- a8_min: com 4,9 GB termina ~3,9 GB. Restam: VS Code antigo (listar) e volumes MySQL de teste (412 MB).
+
+### 2026-12-04 — A's atendidos, situacao_componentes e guias rápidos
+- A4, A8, A2, A6 (placa) atendidos; A1/A5/A3 só com sessão do I1 pedida; A7 não. I9 fora da placa (nuvem).
+- situacao_componentes.md: §0 novo (04/12), §0.0 histórico 02/12, §0.1 com 03/12, linhas I4/I8/I9/A1/A6, §6 refeito, nota da pasta SIS-2 com VER3/VER6.
+- GUIA-RAPIDO.md em builds/inf_a4, inf_a1, inf_a8, inf_a2, inf_i4, a6 (valores conferidos nos .env/.sh). Sem commit.
+
+### 2026-12-04 — A6 bc08735 na build a6
+- Pedido: pegar o último commit do a6 e pôr nas builds da placa. Só a `a6` usa o repo a6.
+- a6 main = bc087357b8f5 (03/12 18:47, daniilago, "update"; 1 commit sobre o f9bd2d8). Dockerfile e CLI iguais. kafka_integration: Qwen3 só ao fechar a frase (thread, async_qwen=True no servidor; flusher de inatividade 3,5 s); assina ods.session.started (novo; ninguém da cadeia publica). servidor_a6: vídeo da tela A6_VIDEO_PATH (padrão no repo, avatar/saida/traj_f9b74625d5.mp4, entra no COPY avatar/). Tela ainda usa mock_service.handle_s6_synthesis_command; kafka_connected igual. Logs usados pelo testar ("I4 -> A6", "[QWEN3]", "mensagem descartada") continuam.
+- Arquivos: builds/a6/a6.env (A6_REF), docker-compose.yml (comentários + ods.session.started no kafka-topicos), a6.sh (comentário), validacao/a6/GUIA-BUILD-A6.md, journal.md, situacao_componentes.md.
+- Validado: YAML (python), bash -n. Sem docker compose local (falta o plugin).
+- Próximo (placa, /opt/ods/p3-main): git fetch && git checkout --detach origin/main (depois do commit), df -h /, ./a6.sh (constrói ods-a6:bc08735), ./a6.sh testar, docker rmi ods-a6:f9bd2d8…, builder prune -af, fstrim.
+
