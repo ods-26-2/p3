@@ -30,7 +30,7 @@ cada pedido** (o mais novo em cima em cada seção).
 | `inf_a4` (era `inf_restrita`) | I1 próprio (GPU; `feat/cpu-gpu-prefetch` **`0aa2c55` desde 03/12** (`app-industry` 1.1.0; **10/0/0 na placa em 03/12 22:46**) + I2; I3 sob demanda | nuvem | De pé | 25/11: `testar` PASSOU 10/0/0 (nuvem). 27/11: `./inf_a4.sh p4` (P4 da SIS-2 → I1): 150 detecções e 150 trilhas, relatório `.txt` não conferido |
 | `i1` (permanente) | orquestrador do I1 | nuvem | **Fica parado** (decisão de 27/11: a `inf` usa o I1 da `inf_a4`) | 24/11: `testar` PASSOU 16, AVISO 1 |
 | `inf_a1` | **Desde 03/12 (sem rodar na placa): I8 real** (`02f41dc`, `i8-serve`, modelo `sprint4-001` em CPU) → `ods.i8.piece_analysis` 1.0; analisa as caixas do I1 VER1 (`inf_a4`) no vídeo do I8 (`VER1-i8.mp4`); só publica quando o I1 é pedido (`./inf_a1.sh i1` / `testar`). Eventos sintéticos removidos | nuvem | Na placa ainda a versão antiga (sintéticos) | 28/11: `testar` 3/0/0 (versão antiga). **Nova: falta construir e testar** |
-| `inf_a2` | I6 **contínuo** (vídeo de QR do P3, aceito pelas regras do A2, `cam0`) para o A2 da nuvem | nuvem | **De pé na placa** | **28/11: `testar` PASSOU 5/0/0** |
+| `inf_a2` | I6 **contínuo**: **câmera do P4 (`imx519`) desde 04/12** (antes vídeo de QR do P3, `cam0`; volta com `I6_SOURCE_MODE=direto`) | nuvem | **De pé na placa** | **28/11: `testar` PASSOU 5/0/0** |
 | `inf_a8` | I7 **contínuo** (`development` `9e24056` desde 27/11, tarde; cam0.mp4 em laço, no ritmo do vídeo, `cam-entrada`) para o A8 da nuvem; I1 VER5 sob demanda pela `inf_a4` | nuvem | **De pé na placa** (I7 `9e24056`) | **28/11: `testar` PASSOU 5/0/0** (27/11: 5/0/0 com o `1441bbb`) |
 | `inf_i5` (01/12; placa 02/12: 7/0/0) | I5 **contínuo** (`aabe73b`, Whisper-small FP16 no TensorRT) + **P5 simulado pelo P3** (silêncio contínuo; toca áudio com `./inf_i5.sh falar`) para o A7 da nuvem; base opcional da `inf` | nuvem | **Escrita, nunca rodada.** Falta compilar as engines (`./inf_i5.sh engines`, pede 8 GB livres) | — (simulação no notebook com o código real do I5: 2 áudios → 2 transcrições, contrato 2/2) |
 | `inf` | **Desde 27/11 (tarde) sobre as builds da nuvem**: I1/I2 da `inf_a4`, I8 da `inf_a1`, I6 da `inf_a2`, I7 da `inf_a8`; aqui só o I9 contínuo (`249ac83`, Dockerfile da equipe) e o I3 sob demanda; **I4 e I5 fora** | nuvem | **Parada:** container do I9 removido em 04/12 (o I9 roda na nuvem); imagem `249ac83` mantida | **28/11 (nuvem): `testar` PASSOU 8/0/2** |
@@ -45,6 +45,16 @@ cada pedido** (o mais novo em cima em cada seção).
 
 ## 2. Pedidos do usuário (mais recentes primeiro)
 
+- **04/12 — I6 da `inf_a2` passa a ler a câmera do P4 (não rodado na placa).** `I6_SOURCE_MODE=camera`
+  (`imx519`, socket `/tmp/p4_imx519_shm`, `ipc: host`, `/tmp` só leitura); mesma imagem, só recria o container.
+  O vídeo de QR fica como `I6_SOURCE_MODE=direto` (por `inf_a2.local.env`). `inf_a2.sh`: QR só no modo direto,
+  T-P4S (socket), teste filtra pelo `source_id` da câmera, T-I6Q vira AVISO com QR qualquer. O A2 ficou intocado:
+  ele só liga `cam0` à catraca, então com a câmera o A2 da nuvem não abre a catraca. Validado só no notebook
+  (`bash -n`, YAML e interpolação, funções de fonte).
+- **04/12 13:18 — Trajetória do S6 no A6 confirmada na placa.** O A6 `534db9c` copiou a do S6 real
+  ("Trajetoria copiada de /data/trajectories/a0ff578721ed.json"); `./a6.sh trajetoria`: IGUAL. A tela segue com a do
+  S6 simulado (`traj_673b404049.json`): defeito da APL-2. O `/opt/ods/p3-main` tinha sido trocado para a branch `main`
+  local em `9f409db` (01/12, 43 commits atrás); voltou para `--detach origin/main` (`a5aab55`).
 - **04/12 — "O arquivo da trajetória não está sendo lido adequadamente" (análise, sem mudanças).** Causa no
   código do A6 `534db9c`: a tela (`translate_pt_to_libras`, `servidor_a6.py` 197–211) monta a resposta com o S6
   **simulado** (`mock_service.handle_s6_synthesis_command`), que grava uma trajetória falsa `traj_*.json` em

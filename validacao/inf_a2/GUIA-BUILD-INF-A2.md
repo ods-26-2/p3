@@ -60,7 +60,24 @@ Como o P3 monta o QR:
   - sem o arquivo, a build usa a chave de teste do A2 e avisa;
   - **se o A2 da nuvem usar outra chave, ele recusa o QR com "Código inválido". Confirme com a VER-2.**
 
-## 4. Como o I6 fica contínuo
+## 4a. Fonte do I6: câmera do P4 (desde 04/12/2026)
+
+- **Padrão:** `I6_SOURCE_MODE=camera` (pedido do usuário, 04/12/2026). O I6 lê os quadros do **P4 nativo da
+  SIS-2** pela memória compartilhada: socket `/tmp/p4_<I6_P4_CAMERA>_shm` (padrão `imx519`; aceita
+  `imx477` ou `imx519,imx477`), protocolo `P4R1`. O container usa `ipc: host` e o `/tmp` da placa **só
+  leitura**: não cria nem apaga nada da SIS-2.
+- **`source_id`:** é o do P4 (`imx519`), não o `cam0`. O `catracas.json` do A2 liga só o `cam0` à
+  `catraca-01`, então, com a câmera, **o A2 da nuvem não abre a catraca** até a VER-2 cadastrar o
+  `imx519` (o A2 não foi alterado, a pedido do usuário).
+- **Sem o P4 ligado:** o I6 fica de pé imprimindo "aguardando /tmp/p4_imx519_shm" e conecta sozinho quando
+  o socket aparecer. O `status` e o `testar` conferem o socket (T-P4S).
+- **O QR:** é o que estiver diante da câmera. O T-I6 só passa se alguém mostrar um QR durante a espera
+  (`I6_TESTE_ESPERA_S`). O T-I6Q vira AVISO quando o QR não é um código do A2.
+- **Voltar ao vídeo de QR** (o arranjo abaixo): `I6_SOURCE_MODE=direto` no `inf_a2.local.env`, e depois
+  `./inf_a2.sh`.
+- **Imagem:** a mesma (`ods-i6:89143c9…`): a troca só recria o container.
+
+## 4. Como o I6 fica contínuo (modo direto, vídeo de QR)
 
 - **Laço:** o I6 `89143c9`, em modo teste (`I6_TEST_MODE`), já relê o vídeo em laço.
 - **Ritmo:** o `builds/comum/ritmo_video.py`, do P3, faz o I6 ler no ritmo do vídeo. É o mesmo mecanismo
@@ -88,7 +105,8 @@ cd inf_a2 && ./inf_a2.sh status
 | Item | Esperado | O que confere |
 |---|---|---|
 | T-I6C | PASSOU | O container está `running` e não reiniciou durante o teste |
-| T-I6 | PASSOU | Há leituras novas em `ods.i6.code_read` com `source_id` `cam0` (espera até 90 s) |
+| T-P4S | PASSOU | Só com a câmera: o socket do P4 existe no `/tmp` da placa |
+| T-I6 | PASSOU | Há leituras novas em `ods.i6.code_read` com o `source_id` esperado (`imx519` com a câmera, `cam0` no modo direto; espera até 90 s) |
 | T-I6Q | PASSOU | O código lido decifra com a chave e está dentro da validade, pelas regras do A2 |
 | T-I6T | PASSOU | O atraso entre captura e publicação é de até 2 s, o `max_pending_age` do A2 |
 | T-C1 | PASSOU | O contrato, conferido com o `validar_evento_i6` do próprio I6, dentro da imagem dele |

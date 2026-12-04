@@ -3,11 +3,13 @@
 #
 #   ./inf_a2.sh              o mesmo que ./inf_a2.sh subir
 #   ./inf_a2.sh subir        confere a placa, baixa o código, constrói o que falta (a imagem do I6 é
-#                                  a mesma da build inf), sobe o i6 e gera o vídeo do QR se faltar,
-#                                  mudar ou estiver para vencer
+#                                  a mesma da build inf) e sobe o i6. Fonte (I6_SOURCE_MODE, 04/12/2026):
+#                                  camera = câmera do P4 nativo (padrão; confere o socket); direto =
+#                                  vídeo de QR do P3, gerado se faltar, mudar ou estiver para vencer
 #   ./inf_a2.sh subir --reconstruir   reconstrói a imagem
 #   ./inf_a2.sh testar       espera leituras novas do I6 no Kafka e confere: container sem reinício,
-#                                  source_id da catraca, o código lido é aceito pelas regras do A2,
+#                                  socket do P4 (camera; mostre um QR à câmera), source_id esperado,
+#                                  o código lido é aceito pelas regras do A2 (camera: só AVISO),
 #                                  atraso captura → publicação e o contrato com o validador do próprio
 #                                  I6 → resultados/aceite-inf_a2-*.txt
 #   ./inf_a2.sh qr           gera de novo o código e o vídeo do QR (ex.: depois de trocar a chave)
@@ -38,6 +40,31 @@ MAX_CONTRATO=${MAX_CONTRATO:-500}
 # Chave de teste que o A2 usa sem .env (A2Local/LiberacaoCatraca/interpreta_codigo.py)
 CHAVE_TESTE_A2=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 ESTADO_QR="$VIDEO_DIR/${I6_VIDEO%.*}.codigo"
+# Fonte do I6 (04/12/2026): camera = P4 nativo por SHM (padrão); direto = vídeo de QR do P3 em laço
+MODO_I6=${I6_SOURCE_MODE:-camera}
+modo_direto() { [[ "$MODO_I6" == direto ]]; }
+# source_id esperado nas leituras: o do P4 (= nome da câmera) ou o do vídeo; "-" = não filtra
+fonte_id() {
+  if modo_direto; then echo "$I6_SOURCE_ID"
+  elif [[ "$MODO_I6" == camera && "${I6_P4_CAMERA:-imx519}" != *,* ]]; then echo "${I6_P4_CAMERA:-imx519}"
+  else echo -; fi
+}
+sockets_p4() {   # caminhos dos sockets do P4 que o I6 abre neste modo
+  local c
+  case "$MODO_I6" in
+    camera|ambos) c=${I6_P4_CAMERA:-imx519}; for c in ${c//,/ }; do echo "/tmp/p4_${c}_shm"; done ;;&
+    video|ambos)  echo /tmp/VER2 ;;
+  esac
+}
+checar_sockets_p4() {   # só avisa: o I6 espera o socket e conecta sozinho quando o P4 subir
+  local s r=0
+  while read -r s; do
+    [[ -n "$s" ]] || continue
+    if [[ -S "$s" ]]; then ok "socket do P4: $s"
+    else aviso "sem o socket do P4 $s: o I6 fica esperando até a SIS-2 ligar o P4 dessa câmera"; r=1; fi
+  done < <(sockets_p4)
+  return $r
+}
 
 container_i6() {
   docker ps -aq --filter label=com.docker.compose.project="$PROJETO" \
@@ -64,8 +91,13 @@ chave_a2() {   # a chave AES do A2: do inf_a2.secrets.env, ou a de teste do pró
 
 checar_entradas() {
   checar_kafka_local
-  command -v openssl >/dev/null || erro "falta o openssl na placa (cifra o código do QR do A2)"
   [[ -d "$VIDEO_DIR" ]] || erro "falta a pasta de vídeos $VIDEO_DIR (crie com: ../i1/i1.sh videos)"
+  if ! modo_direto; then
+    ok "I6 na fonte '$MODO_I6' (câmera ${I6_P4_CAMERA:-imx519} do P4); o vídeo de QR não é usado"
+    checar_sockets_p4 || true
+    return 0
+  fi
+  command -v openssl >/dev/null || erro "falta o openssl na placa (cifra o código do QR do A2)"
   [[ -w "$VIDEO_DIR" ]] || erro "sem escrita em $VIDEO_DIR: o vídeo do QR não pode ser gerado (sudo chown ods:docker $VIDEO_DIR)"
   local k
   if k=$(chave_a2); then ok "chave AES do A2: do $APP.secrets.env"
@@ -109,6 +141,13 @@ preparar_qr() {   # preparar_qr [--forcar]
 }
 
 pos_subida() {
+  if ! modo_direto; then
+    etapa "I6 contínuo"
+    echo "  fonte: $MODO_I6 (P4 nativo da SIS-2, câmera ${I6_P4_CAMERA:-imx519}), source_id $(fonte_id)"
+    echo "  → ods.i6.code_read em $KAFKA_BROKER"
+    echo "  acompanhe: ./inf_a2.sh log · teste (mostre um QR à câmera): ./inf_a2.sh testar"
+    return 0
+  fi
   preparar_qr
   etapa "I6 contínuo"
   echo "  $I6_VIDEO em laço (tempo real: $I6_TEMPO_REAL, uma leitura a cada ~${A2_QR_INTERVALO_S}s), source_id $I6_SOURCE_ID"
@@ -164,7 +203,7 @@ contrato_i6() {   # contrato_i6 <arquivo>: saída do validar_i6.py na imagem do 
   local saida
   saida=$(docker run --rm --network none --entrypoint python \
     -v "$ODS_DIR_APP/contrato:/p3/contrato:ro" -v "$(readlink -f "$1"):/p3/msgs.jsonl:ro" \
-    "ods-i6:$I6_REF" -u /p3/contrato/validar_i6.py /p3/msgs.jsonl "$I6_SOURCE_ID" "$I6_TESTE_IDADE_MAX_S" 2>&1) || true
+    "ods-i6:$I6_REF" -u /p3/contrato/validar_i6.py /p3/msgs.jsonl "$(fonte_id)" "$I6_TESTE_IDADE_MAX_S" 2>&1) || true
   grep -E '^(CONTRATO|IDADE|CODIGOS) ' <<<"$saida" \
     || echo "CONTRATO 0 0 a validação não rodou na imagem do I6: $(tail -1 <<<"$saida" | cut -c1-160)"
 }
@@ -173,7 +212,9 @@ testar() {
   etapa "Conferindo"
   aceite_conferir i6
   checar_kafka_local
-  preparar_qr
+  local sid; sid=$(fonte_id)
+  local p4_ok=sim
+  if modo_direto; then preparar_qr; else checar_sockets_p4 || p4_ok=nao; fi
   local c6; c6=$(container_i6)
   local ts; ts=$(date +%Y%m%d-%H%M%S)
   local rel="resultados/aceite-inf_a2-$ts.txt" pasta="resultados/aceite-inf_a2-$ts"
@@ -186,7 +227,8 @@ testar() {
   offsets_brutos > "$ANTES"
   [[ -s "$ANTES" ]] || erro "não consegui contar as mensagens em $KAFKA_BROKER"
 
-  etapa "Esperando leituras novas do I6 (até ${I6_TESTE_ESPERA_S}s: uma volta do vídeo é ~${A2_QR_INTERVALO_S}s)"
+  if modo_direto; then etapa "Esperando leituras novas do I6 (até ${I6_TESTE_ESPERA_S}s: uma volta do vídeo é ~${A2_QR_INTERVALO_S}s)"
+  else etapa "Esperando leituras novas do I6 (até ${I6_TESTE_ESPERA_S}s): MOSTRE UM QR À CÂMERA ${I6_P4_CAMERA:-imx519}"; fi
   local limite=$((SECONDS + I6_TESTE_ESPERA_S)) n=0
   while (( SECONDS < limite )); do
     offsets_brutos > "$DEPOIS"
@@ -212,13 +254,20 @@ testar() {
   if [[ "$estado" == running ]] && (( restarts_depois == restarts_antes )); then
     registrar T-I6C PASSOU "I6 contínuo, sem reinício" "running; RestartCount $restarts_antes"
   else registrar T-I6C FALHOU "I6 contínuo, sem reinício" "$estado; RestartCount $restarts_antes → $restarts_depois"; fi
-  if (( n > 0 && ${t:-0} > 0 )); then registrar T-I6 PASSOU "I6 leituras ($I6_SOURCE_ID)" "$t de $n mensagens novas"
-  elif (( n > 0 )); then registrar T-I6 FALHOU "I6 leituras ($I6_SOURCE_ID)" "$n mensagens novas, nenhuma com source_id $I6_SOURCE_ID"
-  else registrar T-I6 FALHOU "I6 leituras ($I6_SOURCE_ID)" "nenhuma em ${I6_TESTE_ESPERA_S}s (./inf_a2.sh log)"; fi
+  if ! modo_direto; then
+    if [[ "$p4_ok" == sim ]]; then registrar T-P4S PASSOU "socket do P4 ($MODO_I6)" "$(sockets_p4 | paste -sd' ')"
+    else registrar T-P4S FALHOU "socket do P4 ($MODO_I6)" "faltando: $(sockets_p4 | while read -r x; do [[ -S "$x" ]] || printf '%s ' "$x"; done)(SIS-2)"; fi
+  fi
+  if (( n > 0 && ${t:-0} > 0 )); then registrar T-I6 PASSOU "I6 leituras ($sid)" "$t de $n mensagens novas"
+  elif (( n > 0 )); then registrar T-I6 FALHOU "I6 leituras ($sid)" "$n mensagens novas, nenhuma com source_id $sid"
+  else registrar T-I6 FALHOU "I6 leituras ($sid)" "nenhuma em ${I6_TESTE_ESPERA_S}s (./inf_a2.sh log$(modo_direto || echo '; havia QR diante da câmera?'))"; fi
   local conf
   if (( ${t:-0} == 0 )); then registrar T-I6Q AVISO "QR aceito pelas regras do A2" "sem leituras para conferir"
-  elif [[ "$codigos" != *,* ]] && conf=$(codigo conferir "$codigos"); then
-    registrar T-I6Q PASSOU "QR aceito pelas regras do A2" "CPF $(awk '{print $2}' <<<"$conf"), válido até $(date -d "@$(awk '{print $3}' <<<"$conf")" '+%d/%m/%Y')$([[ "$codigos" == "$cod_atual" ]] || echo '; ATENÇÃO: não é o código do vídeo atual')"
+  elif [[ "$codigos" != *,* ]] && conf=$(codigo conferir "$codigos" 2>&1); then
+    registrar T-I6Q PASSOU "QR aceito pelas regras do A2" "CPF $(awk '{print $2}' <<<"$conf"), válido até $(date -d "@$(awk '{print $3}' <<<"$conf")" '+%d/%m/%Y')$(modo_direto && [[ "$codigos" != "$cod_atual" ]] && echo '; ATENÇÃO: não é o código do vídeo atual')"
+  elif ! modo_direto; then
+    # Com a câmera, o QR é o que estiver diante dela: não precisa ser um código do A2
+    registrar T-I6Q AVISO "QR aceito pelas regras do A2" "lido '${codigos:0:80}' (câmera: QR qualquer)"
   else registrar T-I6Q FALHOU "QR aceito pelas regras do A2" "lido '$codigos': ${conf:-mais de um código}"; fi
   if (( ${t:-0} == 0 )); then registrar T-I6T AVISO "captura → publicação (A2: até ${I6_TESTE_IDADE_MAX_S} s)" "sem leituras"
   elif (( ${velhas:-0} == 0 )); then registrar T-I6T PASSOU "captura → publicação (A2: até ${I6_TESTE_IDADE_MAX_S} s)" "maior atraso ${idade} s"
@@ -234,7 +283,8 @@ testar() {
   done
   {
     echo "Teste de aceitação da build inf_a2 — $(date '+%Y-%m-%d %H:%M:%S') — $(uname -n)"
-    echo "Kafka: $KAFKA_BROKER · I6 ${I6_REF:0:7}, $I6_VIDEO em laço (tempo real: $I6_TEMPO_REAL), source_id $I6_SOURCE_ID · desde $t0"
+    if modo_direto; then echo "Kafka: $KAFKA_BROKER · I6 ${I6_REF:0:7}, $I6_VIDEO em laço (tempo real: $I6_TEMPO_REAL), source_id $sid · desde $t0"
+    else echo "Kafka: $KAFKA_BROKER · I6 ${I6_REF:0:7}, fonte $MODO_I6 (P4, câmera ${I6_P4_CAMERA:-imx519}), source_id $sid · desde $t0"; fi
     echo "Chave AES: $(chave_a2 >/dev/null && echo "do $APP.secrets.env" || echo 'a de teste do A2 ("a" × 32)')"
     echo
     for linha in "${RES[@]}"; do
@@ -267,14 +317,18 @@ status() {
   echo
   local c6; c6=$(container_i6)
   if [[ -n "$c6" ]]; then
-    echo "I6: $(docker inspect -f '{{.State.Status}}, {{.RestartCount}} reinícios' "$c6") · vídeo $I6_VIDEO · source_id $I6_SOURCE_ID"
+    echo "I6: $(docker inspect -f '{{.State.Status}}, {{.RestartCount}} reinícios' "$c6") · fonte $MODO_I6$(modo_direto && echo " · vídeo $I6_VIDEO") · source_id $(fonte_id)"
     docker stats --no-stream --format '  {{.Name}}: {{.MemUsage}} · CPU {{.CPUPerc}}' "$c6" 2>/dev/null
     echo "Últimas linhas do I6:"; docker logs --tail 5 "$c6" 2>&1 | sed 's/^/  /'
   fi
   local cod
-  read -r cod _ <<<"$(qr_atual || true)"
-  if [[ -n "${cod:-}" ]]; then echo "QR do vídeo: $(codigo conferir "$cod" || true)"
-  else echo "QR do vídeo: ainda não gerado (./inf_a2.sh qr)"; fi
+  if modo_direto; then
+    read -r cod _ <<<"$(qr_atual || true)"
+    if [[ -n "${cod:-}" ]]; then echo "QR do vídeo: $(codigo conferir "$cod" || true)"
+    else echo "QR do vídeo: ainda não gerado (./inf_a2.sh qr)"; fi
+  else
+    checar_sockets_p4 || true
+  fi
   echo
   df -h /
   echo
@@ -288,7 +342,8 @@ status() {
 }
 
 case "${1:-subir}" in
-  qr)      checar_entradas; preparar_qr --forcar ;;
+  qr)      modo_direto || aviso "fonte '$MODO_I6': o I6 não lê o vídeo de QR (só no I6_SOURCE_MODE=direto)"
+           I6_SOURCE_MODE=direto MODO_I6=direto checar_entradas; preparar_qr --forcar ;;
   contar)  contar ;;
   log)     shift; dc logs -f --tail 50 "${1:-i6}" ;;
   *)       ods_principal "$@" ;;
