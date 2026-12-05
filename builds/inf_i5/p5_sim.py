@@ -27,7 +27,7 @@ p5-mic-usbc-01). O I5 não usa o source_id do P5 (publica com o --origem).
 
 Convivência com o P5 real (mesmo /dev/shm): se o segmento já existe e o frame_id dele está andando,
 há outro P5 vivo; o simulador espera, sem tocar no segmento, até ele parar. Pare o p5-sim antes de
-rodar o P5 real (./inf_i5.sh p5 real).
+rodar o P5 real (./inf_i5.sh p5-sim parar; para voltar, ./inf_i5.sh p5-sim iniciar).
 """
 
 from __future__ import annotations
