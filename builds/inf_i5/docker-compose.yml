@@ -150,6 +150,10 @@ services:
       WHISPER_FORCAR: ${WHISPER_FORCAR:-nao}
       # p2 = p2-build do P2 (padrão); p3 = compilar_baixa_memoria.py (./inf_i5.sh engines --pouca-memoria)
       WHISPER_COMPILADOR: ${WHISPER_COMPILADOR:-p2}
+      # fp16 = FP16 puro; mista = LayerNorm e Softmax em FP32 (./inf_i5.sh engines --mista; força o compilador p3)
+      WHISPER_PRECISAO: ${WHISPER_PRECISAO:-fp16}
+      # obey = o build falha se não honrar o FP32 das camadas; prefer = honra quando houver implementação
+      WHISPER_RESTRICAO: ${WHISPER_RESTRICAO:-obey}
       WHISPER_WORKSPACE_MB: ${WHISPER_WORKSPACE_MB:-256}
       WHISPER_NIVEL: ${WHISPER_NIVEL:-1}
       # Carrega os módulos CUDA sob demanda (menos memória no contexto)

@@ -13,6 +13,11 @@
 # 5. Transcreve o áudio de exemplo do P2 (jfk.wav, inglês) com o src/whisper_example.py do I5: prova a
 #    cadeia encoder → decoder → tokenizer na GPU.
 # 6. WHISPER_APAGAR_ONNX=sim: apaga os ONNX baixados em /modelos (a pasta da engine guarda uma cópia).
+#
+# WHISPER_PRECISAO=mista (05/12/2026; ./inf_i5.sh engines --mista): compila com o compilar_baixa_memoria.py
+# do P3 em FP16 com a LayerNorm e o Softmax em FP32 (a FP16 pura repetia o português). Uma engine que já
+# carrega, mas não é mista (sem "precisao": "mista" no p3-precisao.json dela), é recompilada; a atual
+# fica no lugar até a nova ficar pronta (o write_compiled do P2 troca a pasta só no fim).
 set -eu
 cd /app
 
@@ -20,6 +25,19 @@ RAIZ=${P2_ENGINE_DIR:-/opt/ods/engines}
 ENC=whisper-small-encoder-1.0.0
 DEC=whisper-small-decoder-1.0.0
 : "${P2_BACKEND:?P2_BACKEND tem de ser trt (sem isso o P2 cairia para a CPU)}"
+PRECISAO=${WHISPER_PRECISAO:-fp16}
+COMPILADOR=${WHISPER_COMPILADOR:-p2}
+if [ "$PRECISAO" = mista ] && [ "$COMPILADOR" != p3 ]; then
+  echo "[P3] precisão mista só no compilador do P3 (o p2-build compila FP16 puro): uso o do P3"
+  COMPILADOR=p3
+fi
+
+ja_mista() {   # ja_mista <ref>: 0 se a pasta foi compilada em precisão mista pelo P3
+  grep -q '"precisao": "mista"' "$RAIZ/$1/p3-precisao.json" 2>/dev/null
+}
+serve() {      # serve <ref>: 0 se a engine existente atende à precisão pedida
+  [ "$PRECISAO" != mista ] || ja_mista "$1"
+}
 
 conferir() {   # conferir <ref>…: 0 se todas carregam em TensorRT FP16
   python3 - "$@" <<'PY'
@@ -53,7 +71,11 @@ else
   prontas=0
   for ref in "$ENC" "$DEC"; do
     if [ -d "$RAIZ/$ref" ]; then
-      if conferir "$ref"; then prontas=$((prontas + 1)); else
+      if conferir "$ref"; then
+        if serve "$ref"; then prontas=$((prontas + 1)); else
+          echo "[P3] $ref carrega, mas não é de precisão mista: será recompilada (a atual fica até a nova ficar pronta)"
+        fi
+      else
         echo "[P3] $ref existe e não carrega: removida para recompilar"
         rm -rf "${RAIZ:?}/$ref"
       fi
@@ -95,7 +117,7 @@ while read -r url nome sha; do
 done < /tmp/arquivos.txt
 
 inicio=$(date +%s)
-if [ "${WHISPER_COMPILADOR:-p2}" = p3 ]; then
+if [ "$COMPILADOR" = p3 ]; then
   # Compilador de pouca memória do P3 (compilar_baixa_memoria.py; ver o cabeçalho dele): os pacotes são
   # os do whisper_setup (keep_outputs e write_package dele), só a compilação muda.
   echo "[P3] preparando os pacotes com o whisper_setup do I5 (sem compilar)"
@@ -113,11 +135,17 @@ print("[P3] pacotes prontos em /modelos/whisper-packages")
 PY
   for etapa in encoder decoder; do
     ref="whisper-small-$etapa-1.0.0"
-    if [ -d "$RAIZ/$ref" ] && [ -z "$FORCE" ]; then echo "[P3] $ref já pronta"; continue; fi
-    echo "[P3] compilando $ref com o compilador de pouca memória do P3 (workspace ${WHISPER_WORKSPACE_MB:-256} MB, nível ${WHISPER_NIVEL:-1})"
+    forcar_etapa=$FORCE
+    if [ -d "$RAIZ/$ref" ] && [ -z "$FORCE" ]; then
+      if serve "$ref"; then echo "[P3] $ref já pronta"; continue; fi
+      # Existe, mas não é mista: o P2 só substitui a pasta com --force (troca no fim, a atual fica até lá)
+      forcar_etapa=--force
+    fi
+    echo "[P3] compilando $ref com o compilador de pouca memória do P3 (precisão $PRECISAO, restrição ${WHISPER_RESTRICAO:-obey}, workspace ${WHISPER_WORKSPACE_MB:-256} MB, nível ${WHISPER_NIVEL:-1})"
     # shellcheck disable=SC2086
     python3 -u /p3/compilar_baixa_memoria.py "/modelos/whisper-packages/$etapa" --engine-dir "$RAIZ" \
-      --workspace-mb "${WHISPER_WORKSPACE_MB:-256}" --nivel "${WHISPER_NIVEL:-1}" $FORCE
+      --workspace-mb "${WHISPER_WORKSPACE_MB:-256}" --nivel "${WHISPER_NIVEL:-1}" \
+      --precisao "$PRECISAO" --restricao "${WHISPER_RESTRICAO:-obey}" $forcar_etapa
   done
   echo "[P3] compilação (P3) terminou em $(( $(date +%s) - inicio )) s"
 else
@@ -131,6 +159,14 @@ chmod a+rX "$RAIZ/$ENC" "$RAIZ/$DEC"
 chmod -R a+rX "$RAIZ/$ENC" "$RAIZ/$DEC"
 
 conferir "$ENC" "$DEC" || { echo "[P3] FALHOU: as engines foram gravadas, mas não carregam"; exit 1; }
+for ref in "$ENC" "$DEC"; do
+  if [ -f "$RAIZ/$ref/p3-precisao.json" ]; then
+    echo "[P3] $ref: $(tr -d '\n ' < "$RAIZ/$ref/p3-precisao.json" | cut -c1-200)"
+  else
+    echo "[P3] $ref: FP16 do p2-build (sem p3-precisao.json)"
+  fi
+  serve "$ref" || { echo "[P3] FALHOU: $ref não ficou em precisão mista"; exit 1; }
+done
 
 if [ -f /modelos/whisper-sample.wav ]; then
   echo "[P3] transcrição de exemplo (jfk.wav do P2, em inglês):"

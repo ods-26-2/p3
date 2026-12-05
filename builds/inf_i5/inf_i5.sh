@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # inf_i5.sh — build "inf_i5": I5 (fala → texto, Whisper na GPU) contínuo, no Kafka da nuvem (P3 / SIS-1).
 #
-#   ./inf_i5.sh engines [--parar-gpu|--parar-ods] [--pouca-memoria] [--forcar]
+#   ./inf_i5.sh engines [--parar-gpu|--parar-ods] [--pouca-memoria] [--mista] [--forcar]
 #                            UMA VEZ, antes de subir: compila as engines do Whisper (encoder e decoder,
 #                                  FP16) em ENGINES_DIR, confere que carregam e transcreve um exemplo.
 #                                  Pula o que já está pronto. Exige WHISPER_DISCO_MIN_GB livres e
@@ -13,6 +13,9 @@
 #                                  --pouca-memoria: compila com o compilar_baixa_memoria.py do P3 (API do
 #                                  P2; ONNX lido do arquivo, workspace WHISPER_WORKSPACE_MB, nível
 #                                  WHISPER_NIVEL) em vez do p2-build, que não compilou o decoder na placa.
+#                                  --mista: FP16 com a LayerNorm e o Softmax em FP32 (implica
+#                                  --pouca-memoria; recompila a engine que não for mista; a atual fica
+#                                  até a nova ficar pronta). A FP16 pura repetia o português (02/12).
 #                                  --forcar: recompila as duas. Log em resultados/engines-*.log
 #   ./inf_i5.sh              o mesmo que ./inf_i5.sh subir
 #   ./inf_i5.sh subir        confere a placa e as engines, baixa o código, constrói o que falta e sobe
@@ -69,6 +72,18 @@ checar_gpu() {
     || erro "o Docker desta placa não tem o runtime nvidia; o I5 (TensorRT) não sobe sem ele.
   Confira com: docker info | grep -i runtime"
   ok "Docker com runtime nvidia (GPU para o I5)"
+}
+
+precisao_engine() {   # precisao_engine <ref>: mista, fp16 (do P3) ou fp16-p2 (p2-build, sem registro)
+  local j="$ENGINES_DIR/$1/p3-precisao.json"
+  if [[ ! -f "$j" ]]; then echo fp16-p2
+  elif grep -q '"precisao": "mista"' "$j"; then echo mista
+  else echo fp16; fi
+}
+
+engines_mistas() {   # 0 se as duas engines são de precisão mista
+  local e
+  for e in "${ENGINES[@]}"; do [[ "$(precisao_engine "$e")" == mista ]] || return 1; done
 }
 
 engines_presentes() {   # 0 se as duas pastas existem (o conteúdo é conferido pelo ./inf_i5.sh engines)
@@ -197,22 +212,29 @@ religar_gpu() {
 }
 
 engines() {
-  local parar="" forcar=nao compilador=p2 o
+  local parar="" forcar=nao compilador=p2 precisao=fp16 o
   for o in "$@"; do
     case "$o" in
       --parar-gpu) parar=gpu ;;
       --parar-ods) parar=todos ;;
       --pouca-memoria) compilador=p3 ;;
+      --mista)     precisao=mista; compilador=p3 ;;
       --forcar)    forcar=sim ;;
-      *) erro "opção desconhecida para engines: $o (use --parar-gpu, --parar-ods, --pouca-memoria ou --forcar)" ;;
+      *) erro "opção desconhecida para engines: $o (use --parar-gpu, --parar-ods, --pouca-memoria, --mista ou --forcar)" ;;
     esac
   done
+  # Vai compilar? (pastas faltando, --forcar, ou --mista com alguma engine que não é mista)
+  local compila=nao
+  if ! engines_presentes || [[ "$forcar" == sim ]]; then compila=sim
+  elif [[ "$precisao" == mista ]] && ! engines_mistas; then compila=sim; fi
 
   etapa "Conferindo a placa para compilar o Whisper"
   checar_gpu
   checar_disco
-  if engines_presentes && [[ "$forcar" == nao ]]; then
-    ok "as pastas das engines já existem: só confiro se carregam (sem compilar)"
+  if [[ "$compila" == nao ]]; then
+    ok "as pastas das engines já existem$([[ $precisao == mista ]] && echo ' (precisão mista)'): só confiro se carregam (sem compilar)"
+  elif [[ "$precisao" == mista ]] && engines_presentes; then
+    ok "precisão mista: recompilo o que não é misto ($(for e in "${ENGINES[@]}"; do printf '%s=%s ' "${e#whisper-small-}" "$(precisao_engine "$e")"; done)); as atuais ficam até as novas ficarem prontas"
   fi
 
   etapa "Código e imagem (commit fixado no $APP.env)"
@@ -222,17 +244,27 @@ engines() {
 
   # Disco conferido DEPOIS da imagem (a construção do I5 ocupa ~1–2 GB): é daqui que a compilação parte
   local livre; livre=$(livre_gb)
-  if ! { engines_presentes && [[ "$forcar" == nao ]]; }; then
+  if [[ "$compila" == sim ]]; then
     (( livre >= WHISPER_DISCO_MIN_GB )) || erro "só ${livre} GB livres; a compilação pede ${WHISPER_DISCO_MIN_GB} GB
   (os ${MIN_LIVRE_GB} GB de margem do P3 + ONNX, cópias e engines, ~3–4 GB no pico). Veja: docker system df
   Imagens que não estão em uso: docker images (não apague as do SIS-1 nem as de outras builds sem combinar)"
     ok "disco para compilar: ${livre} GB livres (mínimo ${WHISPER_DISCO_MIN_GB} GB)"
   fi
 
+  # O i5 desta build segura as engines na GPU (~1,2 GB) e as pastas montadas: parado durante a compilação
+  # e recriado no fim (com as engines novas, ou com as antigas se a compilação falhar: o P2 só troca a
+  # pasta quando a nova fica pronta)
+  local i5_estava=nao c5
+  c5=$(container_i5)
+  if [[ "$compila" == sim && -n "$c5" && "$(docker inspect -f '{{.State.Running}}' "$c5")" == true ]]; then
+    etapa "Parando o i5 desta build durante a compilação (recriado no fim)"
+    dc stop i5 >/dev/null && i5_estava=sim
+  fi
+
   local c ram alvo=()
   ram=$(livre_ram_mb 2>/dev/null)
   mapfile -t alvo < <(containers_ods "${parar:-gpu}")
-  if (( ram < WHISPER_RAM_MIN_MB )) && ! { engines_presentes && [[ "$forcar" == nao ]]; }; then
+  if (( ram < WHISPER_RAM_MIN_MB )) && [[ "$compila" == sim ]]; then
     if [[ -n "$parar" ]]; then
       etapa "Parando $([[ $parar == gpu ]] && echo 'os containers ods-* com GPU' || echo 'todos os containers ods-*') durante a compilação (religados no fim)"
       # Religa mesmo se a compilação falhar ou for interrompida (e apaga o temporário da lib, cujo
@@ -250,6 +282,7 @@ engines() {
     fi
     if (( ram < WHISPER_RAM_MIN_MB )); then
       mostrar_memoria
+      if [[ "$i5_estava" == sim ]]; then dc start i5 >/dev/null || true; fi
       erro "só ${ram} MB de memória disponível; a compilação pede ${WHISPER_RAM_MIN_MB} MB
   (em 05/11/2026 o decoder falhou por memória na placa). Opções:
     ./inf_i5.sh engines --parar-gpu   para só os ods-* com GPU (I1, I7) durante a compilação
@@ -264,14 +297,22 @@ engines() {
   etapa "Compilando/conferindo as engines (o decoder leva vários minutos) → $log"
   echo "  se a sessão cair: rode de novo ./inf_i5.sh engines (pula a engine que já ficou pronta)"
   local cod=0
-  echo "  compilador: $([[ $compilador == p3 ]] && echo "P3 de pouca memória (workspace ${WHISPER_WORKSPACE_MB:-256} MB, nível ${WHISPER_NIVEL:-1})" || echo 'p2-build do P2')"
-  WHISPER_FORCAR=$forcar WHISPER_COMPILADOR=$compilador dc --profile engines run --rm -T whisper-engines < /dev/null 2>&1 | tee "$log" || cod=$?
+  echo "  compilador: $([[ $compilador == p3 ]] && echo "P3 de pouca memória (workspace ${WHISPER_WORKSPACE_MB:-256} MB, nível ${WHISPER_NIVEL:-1})" || echo 'p2-build do P2'); precisão $precisao$([[ $precisao == mista ]] && echo " (restrição ${WHISPER_RESTRICAO:-obey})")"
+  WHISPER_FORCAR=$forcar WHISPER_COMPILADOR=$compilador WHISPER_PRECISAO=$precisao dc --profile engines run --rm -T whisper-engines < /dev/null 2>&1 | tee "$log" || cod=$?
   religar_gpu
+  if [[ "$i5_estava" == sim ]]; then
+    echo "  recriando o i5 (lê as engines da pasta de novo)"
+    dc up -d --no-deps --force-recreate i5 >/dev/null || aviso "não consegui recriar o i5: ./inf_i5.sh"
+  fi
   echo; df -h / | tail -1
   grep -q '^\[P3\] PRONTO\|já estão prontas' "$log" \
     || erro "as engines não ficaram prontas (código $cod). Veja $log
   Falta de memória aparece como 'CUDA error 2', 'out of memory' ou 'NvMap'."
-  ok "engines do Whisper prontas em $ENGINES_DIR (log: $log)"
+  ok "engines do Whisper prontas em $ENGINES_DIR (log: $log): $(for e in "${ENGINES[@]}"; do printf '%s=%s ' "${e#whisper-small-}" "$(precisao_engine "$e")"; done)"
+  if [[ "$compila" == sim ]]; then
+    echo "  confira o texto: $([[ $i5_estava == nao ]] && echo './inf_i5.sh (sobe o i5) e ')./inf_i5.sh testar (T-I5Q)"
+  fi
+  return 0
 }
 
 # ---------------------------------------------------------------- áudio
@@ -348,8 +389,8 @@ contrato_i5() {   # contrato_i5 <arquivo>: saída do validar_i5.py na imagem do 
   local saida
   saida=$(docker run --rm --network none --entrypoint python3 \
     -v "$ODS_DIR_APP/contrato:/p3/contrato:ro" -v "$(readlink -f "$1"):/p3/msgs.jsonl:ro" \
-    "ods-i5-gpu:$I5_REF" -u /p3/contrato/validar_i5.py /p3/msgs.jsonl "$I5_ORIGEM" 2>&1) || true
-  grep -E '^(CONTRATO|VERSOES|ORIGEM|TEXTOS) ' <<<"$saida" \
+    "ods-i5-gpu:$I5_REF" -u /p3/contrato/validar_i5.py /p3/msgs.jsonl "$I5_ORIGEM" "${I5_TESTE_PALAVRAS:-}" 2>&1) || true
+  grep -E '^(CONTRATO|VERSOES|ORIGEM|TEXTOS|QUALIDADE) ' <<<"$saida" \
     || echo "CONTRATO 0 0 a validação não rodou na imagem do I5: $(tail -1 <<<"$saida" | cut -c1-160)"
 }
 
@@ -404,6 +445,8 @@ testar() {
   versoes=$(sed -n 's/^VERSOES //p' <<<"$c")
   read -r _ com_origem _ <<<"$(grep '^ORIGEM' <<<"$c" || echo "ORIGEM 0 0")"
   read -r _ com_texto _ texto <<<"$(grep '^TEXTOS' <<<"$c" || echo "TEXTOS 0 0")"
+  local q_ok q_pedidas q_faltam q_trio q_seq
+  read -r _ q_ok q_pedidas q_faltam q_trio q_seq <<<"$(grep '^QUALIDADE' <<<"$c" || echo "QUALIDADE 0 0 - 0 0")"
   local lotes kws_ok kws_desc
   lotes=$(docker logs --since "$t0" "$c5" 2>&1 | grep -c '=> "' || true)
   kws_ok=$(docker logs --since "$t0" "$c5" 2>&1 | grep -c 'APROVADO' || true)
@@ -430,6 +473,15 @@ testar() {
   elif (( n > 0 )); then registrar T-I5 FALHOU "transcrições em ods.i5.transcript" "$n novas, todas sem texto"
   elif [[ "$I5_MODO" == wake-word ]] && (( kws_desc > 0 )); then registrar T-I5 AVISO "transcrições em ods.i5.transcript" "nenhuma; modo wake-word e lotes descartados pelo KWS"
   else registrar T-I5 FALHOU "transcrições em ods.i5.transcript" "nenhuma em ${I5_TESTE_ESPERA_S}s"; fi
+  # T-I5Q: qualidade do texto (05/12/2026). A FP16 pura repetia; o I5 266c658 corta a repetição no fim,
+  # então a falta das palavras esperadas do áudio do teste (I5_TESTE_PALAVRAS) é o sinal principal.
+  local q_min=${I5_TESTE_PALAVRAS_MIN:-3} q_det
+  q_det="palavras $q_ok/$q_pedidas (mín. $q_min; faltam: $q_faltam); trio repetido ${q_trio}x; mesma palavra ${q_seq}x seguidas"
+  if (( ${com_texto:-0} == 0 )); then registrar T-I5Q AVISO "texto sem repetição e com as palavras esperadas" "sem texto para conferir"
+  elif (( q_trio >= 4 || q_seq >= 5 )); then registrar T-I5Q FALHOU "texto sem repetição e com as palavras esperadas" "repetição: $q_det"
+  elif (( q_pedidas == 0 )); then registrar T-I5Q AVISO "texto sem repetição e com as palavras esperadas" "sem repetição; I5_TESTE_PALAVRAS vazio (não confere o conteúdo)"
+  elif (( q_ok >= q_min )); then registrar T-I5Q PASSOU "texto sem repetição e com as palavras esperadas" "$q_det"
+  else registrar T-I5Q FALHOU "texto sem repetição e com as palavras esperadas" "$q_det"; fi
   if [[ -n "$versoes" && "$versoes" != - && "$versoes" != *,* && "$versoes" == *-fp16 ]]; then
     registrar T-I5G PASSOU "Whisper na GPU (TensorRT)" "artifact_version $versoes"
   elif [[ -z "$versoes" || "$versoes" == - ]]; then registrar T-I5G FALHOU "Whisper na GPU (TensorRT)" "sem mensagens para conferir o artifact_version"
@@ -449,12 +501,22 @@ testar() {
   {
     echo "Teste de aceitação da build inf_i5 — $(date '+%Y-%m-%d %H:%M:%S') — $(uname -n)"
     echo "Kafka: $KAFKA_BROKER · I5 ${I5_REF:0:7}, modo $I5_MODO, origem $I5_ORIGEM · áudio $I5_TESTE_AUDIO · desde $t0"
+    echo "Engines: $(for e in "${ENGINES[@]}"; do printf '%s=%s ' "${e#whisper-small-}" "$(precisao_engine "$e")"; done)"
     echo "Memória disponível: $ram_antes MB → $ram_depois MB"
     echo
     for linha in "${RES[@]}"; do
       IFS='|' read -r id r oque det <<<"$linha"
       printf '%-6s %-7s %-44s %s\n' "$id" "$r" "$oque" "$det"
     done
+    echo
+    echo "Texto publicado (todas as mensagens novas, até 400 caracteres):"
+    python3 -c 'import json, sys
+t = []
+for l in open(sys.argv[1], encoding="utf-8"):
+    try: t.append(str((json.loads(l).get("payload") or {}).get("transcribed_text", "")).strip())
+    except ValueError: pass
+print("  " + (" ".join(x for x in t if x)[:400] or "(nenhum)"))' "$pasta/i5.transcript.jsonl" 2>/dev/null \
+      || echo "  (veja $pasta/i5.transcript.jsonl)"
     echo
     echo "Transcrições no log do I5 desde o início do teste:"
     docker logs --since "$t0" "$c5" 2>&1 | grep -E '=> "|KWS \(CPU\)|Traceback|Error' | tail -12 | sed 's/^/  /'
@@ -484,7 +546,7 @@ status() {
     docker stats --no-stream --format '  {{.Name}}: {{.MemUsage}} · CPU {{.CPUPerc}}' "$c5" 2>/dev/null
   fi
   for e in "${ENGINES[@]}"; do
-    if [[ -d "$ENGINES_DIR/$e" ]]; then echo "Engine $e: $(du -sh "$ENGINES_DIR/$e" 2>/dev/null | cut -f1 || echo '?')"
+    if [[ -d "$ENGINES_DIR/$e" ]]; then echo "Engine $e: $(du -sh "$ENGINES_DIR/$e" 2>/dev/null | cut -f1 || echo '?'), precisão $(precisao_engine "$e")"
     else echo "Engine $e: AUSENTE (./inf_i5.sh engines)"; fi
   done
   echo "Memória disponível: $(livre_ram_mb 2>/dev/null) MB"
