@@ -395,6 +395,10 @@ Tabela completa, com solução sugerida: [`situacao_componentes.md`](situacao_co
 
 ## 8. Histórico deste arquivo
 
+- **05/12/2026 (2):** limpeza das builds `a6`, `inf_i4`, `inf`, `inf_a1`, `inf_a2`, `inf_a8`, `inf_a4` entregue ao usuário (sem Kafka da turma, sem `l4t-*`; a imagem do I1 fica pela build permanente). `inf_i5` no I5 `266c658`, com o P5 simulado reescrito para entregar exatamente o formato do P5 real (`produtor_shm_ring.py`, `ba277fd`; anel `jetson_audio_ring_shm`, 44,1 kHz, `ipc: host`); conferido no notebook com o consumidor do I5. Falta rodar na placa.
+- **05/12/2026:** pedido: só o que o A7 (nuvem) precisa na Jetson, demais imagens fora, engines mantidas. Análise: A7 `e88e4c8` consome só `ods.i5.transcript` (métricas locais, sem S5; Ollama vai com o A7 na nuvem) → na placa ficam I5 (`266c658`, GPU) + P5. Engines do Whisper valem. Falta decidir P5 real × simulado.
+- **04/12/2026:** porta 8080 conferida do notebook (rede do lab): nada escuta na 8080 da Jetson (172.18.4.56 recusa); pelo 200.17.66.56 nenhuma porta responde (nem 22/9094): inconclusivo de dentro da rede.
+
 - **03/12/2026 (noite):** `inf_a4`: I1 vê o `/tmp` da placa (só leitura) por padrão, para ler o socket do P4 nativo; conferência do socket no `status`.
 - **03/12/2026 (noite):** I1 da `inf_a4` e do `builds/i1` no `0aa2c55` (`app-industry` 1.1.0, `realtime_sync` corrigido); falta construir na placa.
 - **03/12/2026 (noite):** 1º `./a6.sh testar` na placa 8/2/2 (A6 ↔ S6 ok; I4 sem sinais); cauda de quadros pretos no P4 simulado.

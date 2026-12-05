@@ -9,30 +9,27 @@
 #   - O A7 (VER-4) roda na NUVEM e consome ods.i5.transcript; esta build publica no Kafka da NUVEM. O
 #     container "kafka" da turma na placa continua rodando (o inf_i5.sh confere, nunca o para).
 #   - Contínuos (sobem com "up"):
-#       p5-sim  simulador do P5 (do P3): cria o segmento /dev/shm/jetson_audio_stream_raw e o mantém
-#               aberto, mandando SILÊNCIO como um microfone parado; toca os arquivos que o
-#               "./inf_i5.sh falar" põe em /fila (no ritmo real, blocos de 20 ms, envelope do B1).
+#       p5-sim  P5 simulado (do P3, p5_sim.py): entrega ao I5 EXATAMENTE o que o P5 real da SIS-2
+#               (produtor_shm_ring.py, p5 ba277fd) entrega: anel /dev/shm/jetson_audio_ring_shm (65.544 B,
+#               cabeçalho <Q + 8 x 8.192 B), PCM S16LE mono 44,1 kHz em blocos de 1.024 amostras, mesmos
+#               metadados ods.p5.audio_chunk. Silêncio até o "./inf_i5.sh falar" pôr um arquivo na fila.
+#               Conferido no notebook (05/12/2026) com o consumidor do I5 266c658: mesmo segmento, modo
+#               ring, mesmos tamanhos, chaves e tipos, 0 saltos de frame.
 #       i5      pipeline da equipe na entrada por memória compartilhada (--shm), VAD/KWS na CPU,
 #               Whisper pelo P2 na GPU, publica ods.i5.transcript.
+#     Os dois usam ipc: host (o /dev/shm da PLACA), como o P5 real, que roda nativo. Trocar pelo P5
+#     real não muda nada no I5: parar o p5-sim e rodar o produtor da SIS-2 (o p5-sim espera, sem tocar
+#     no segmento, enquanto outro P5 escreve nele; o I5 266c658 reconecta quando o segmento é recriado).
 #   - Sob demanda: whisper-engines (perfil engines): compila as engines (./inf_i5.sh engines).
 #   - Fora: ods.p5.audio_chunk (o I5 lê o P5 pela memória compartilhada, não pelo Kafka).
 #
-# Por que um simulador (e não o mock_p5_shm_producer.py do I5): o consumidor do I5 abre o segmento uma
-# vez e não reconecta. O mock da equipe cria o segmento, toca um arquivo e o apaga (unlink): o próximo
-# mock criaria outro segmento e o I5 continuaria preso ao antigo, surdo. E o VAD só fecha o lote de
-# fala quando chega silêncio depois dela: sem blocos depois do fim do arquivo, a última frase não sai.
-# Quando a SIS-2 entregar o P5 nativo na placa: I5_IPC=host no inf_i5.local.env e parar o p5-sim.
+# Por que um simulador do P3 (e não o mock da equipe): o P5 real roda nativo, à mão, com microfone USB
+# (sem serviço nem Dockerfile); o simulado deixa a build testável sem microfone e sem ninguém no balcão.
 #
-# Contornos (sem editar o código do I5; desfazer quando a VER-4 corrigir):
-#   - O comando chama o src/pipeline.py com os MESMOS argumentos do cenário 1
-#     (scripts/1_principal_p5_kafka_p2.sh) em vez do run.sh, porque o script fixa PYTHONPATH=/app e o
-#     Dockerfile.jetson não define P2_BACKEND. Na base l4t-tensorrt o módulo tensorrt fica em
-#     /usr/lib/python3.10/dist-packages (fora do caminho padrão do Python; o I1 acrescenta a pasta no
-#     Dockerfile dele). Sem ela e sem P2_BACKEND, o P2 tenta o ONNX Runtime na CPU (o p2-build copia o
-#     ONNX para a pasta da engine): o artifact_version sairia "-fp32" e, no notebook (01/12/2026), o
-#     backend ORT do P2 0.2.0a3 nem abre com o onnxruntime 1.20.1 que o I5 fixa (AttributeError:
-#     onnxruntime_pybind11_state.NotFound). Aqui: PYTHONPATH com a pasta e P2_BACKEND=trt (sem
-#     TensorRT, o P2 recusa com "TensorRT ou cuda-python indisponíveis", conferido no notebook).
+# Entrada do I5: o comando chama o src/pipeline.py com os argumentos do cenário 1 da equipe
+# (scripts/1_principal_p5_kafka_p2.sh), porque o run.sh é um menu interativo. Desde o 266c658 o
+# Dockerfile.jetson da equipe já define P2_BACKEND=trt, P5_SHM_NAME/P5_SHM_MODE e o PYTHONPATH com o
+# tensorrt: o i5 usa o ambiente da imagem, sem sobrescrever (o contorno de 01/12 saiu).
 #   - --no-save-json: sem isso o I5 grava um JSON por transcrição dentro do container (cresce sem fim).
 #
 # Dependências pela 6c (lidas no repositório em 01/12/2026):
@@ -48,7 +45,7 @@ x-log: &log
     driver: json-file
     options: { max-size: "10m", max-file: "3" }
 
-# Ambiente comum do Python na imagem do I5 (ver "Contornos" acima)
+# Ambiente do Python do whisper-engines (validado assim em 02/12/2026). O i5 usa o da imagem.
 x-py-trt: &py-trt
   PYTHONPATH: /app:/usr/lib/python3/dist-packages:/usr/lib/python3.10/dist-packages
   PYTHONUNBUFFERED: "1"
@@ -69,20 +66,18 @@ services:
 
   # ================================================================ P5 simulado (P3)
   p5-sim:
-    # A imagem do I5 (numpy, scipy, soundfile e o pack_shm_packet da equipe); não usa a GPU.
-    # ipc shareable: o i5 entra no mesmo namespace de IPC e enxerga o /dev/shm deste container.
+    # Na imagem do I5 só pelo python3 e pelo ffmpeg (decodifica os arquivos da fila); não usa a GPU nem
+    # código do I5. ipc: host = o /dev/shm da placa, onde o P5 real também escreve (ver o cabeçalho).
     image: ods-i5-gpu:${I5_REF:?fixe o commit do i5}
     restart: unless-stopped
     <<: *log
-    ipc: shareable
+    ipc: host
     entrypoint: ["python3", "-u", "/p3/p5_sim.py"]
+    # SIGTERM no "stop": o simulador fecha e apaga o segmento, como o P5 real ao sair
+    stop_grace_period: 10s
     environment:
-      PYTHONPATH: /app
       PYTHONUNBUFFERED: "1"
-      P5_SHM_NAME: ${P5_SHM_NAME:-jetson_audio_stream_raw}
-      P5_SHM_SIZE: ${P5_SHM_SIZE:-16384}
-      P5_SIM_CHUNK_MS: ${P5_SIM_CHUNK_MS:-20}
-      P5_SIM_SOURCE_ID: ${P5_SIM_SOURCE_ID:-mic0-p3-sim}
+      P5_SIM_SOURCE_ID: ${P5_SIM_SOURCE_ID:-p5-sim-p3}
       P5_SIM_FILA: /fila
     volumes:
       - ./p5_sim.py:/p3/p5_sim.py:ro
@@ -100,8 +95,8 @@ services:
     restart: unless-stopped
     <<: *log
     runtime: nvidia
-    # Mesmo /dev/shm do p5-sim. Com o P5 nativo da SIS-2 na placa: I5_IPC=host (inf_i5.local.env).
-    ipc: ${I5_IPC:-service:p5-sim}
+    # O /dev/shm da placa: lê o P5 simulado ou o real, sem mudar nada (o segmento e o formato são os mesmos)
+    ipc: host
     entrypoint: ["sh", "-c"]
     # Os argumentos do cenário 1 da equipe (--shm --publish-kafka [--wake-word --wake-words lexie]
     # --origem), com o broker e o tópico explícitos e sem gravar JSON (ver o cabeçalho).
@@ -113,12 +108,10 @@ services:
           --kafka-broker "$$KAFKA_BOOTSTRAP_SERVERS" --kafka-topic ods.i5.transcript \
           --origem "$$I5_ORIGEM" --no-save-json "$$@"
     environment:
-      <<: *py-trt
+      # P2_BACKEND, PYTHONPATH, P2_ENGINE_DIR, P5_INPUT_MODE=shm, P5_SHM_NAME=jetson_audio_ring_shm e
+      # P5_SHM_MODE=auto vêm do Dockerfile.jetson da equipe (266c658): nada sobrescrito aqui.
       KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BROKER}
       KAFKA_TOPIC: ods.i5.transcript
-      P5_INPUT_MODE: shm
-      P5_SHM_NAME: ${P5_SHM_NAME:-jetson_audio_stream_raw}
-      P5_SHM_SIZE: ${P5_SHM_SIZE:-16384}
       I5_MODO: ${I5_MODO:-continuo}
       I5_ORIGEM: ${I5_ORIGEM:-mic_balcao_1}
     volumes:
@@ -136,8 +129,9 @@ services:
         bind: { create_host_path: false }
     depends_on:
       kafka-topicos: { condition: service_completed_successfully }
-      # restart: o i5 é recriado junto se o p5-sim for recriado (o namespace de IPC é o dele)
-      p5-sim: { condition: service_started, restart: true }
+      # Só a ordem da 1ª subida. Se o p5-sim (ou o P5 real) recriar o segmento, o I5 266c658 reconecta
+      # sozinho (confere o inode do /dev/shm), como precisa fazer com o P5 real.
+      p5-sim: { condition: service_started }
 
   # ================================================================ engines do Whisper (sob demanda)
   whisper-engines:

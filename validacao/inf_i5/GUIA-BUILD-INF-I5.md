@@ -3,6 +3,8 @@
 Guia de execução e de teste da build `builds/inf_i5` (P3 · SIS-1), montada em 01/12/2026. Ela faz parte da
 `inf` geral: o `./ods.sh trocar inf` sobe esta build antes, como as `inf_aX`.
 
+**05/12/2026: I5 `266c658` e P5 simulado igual ao P5 real (não rodado na placa).** O `p5_sim.py` foi reescrito para entregar ao I5 exatamente o que o `produtor_shm_ring.py` da SIS-2 (`p5` `ba277fd`) entrega (seção 2); `i5` e `p5-sim` em `ipc: host`; o contorno de `PYTHONPATH`/`P2_BACKEND` saiu (o `Dockerfile.jetson` do `266c658` já traz os dois). Engines: mesmos nomes, as compiladas valem. Novo item no teste: T-P5F. Novo comando: `./inf_i5.sh p5-sim parar|iniciar`.
+
 **Estado (02/12/2026): rodada na Jetson.** `./inf_i5.sh testar` PASSOU 7/0/0 (`validacao/inf_i5/evidencias/aceite-inf_i5-20261201-232531.txt`): `-fp16`, contrato 1/1. **Qualidade ruim:** o texto do `audio4.ogg` começa certo ("Oi gente, tô tentando aqui…") e entra em repetição até 448 tokens (20 s de Whisper para 14,7 s de áudio). Causa: a engine FP16 (no notebook, em 02/12, o mesmo código do I5 com o ONNX em FP32 transcreve o `audio4` certo e para em 36–56 tokens). O teste confere só se há texto. O `i5` falha a 1ª carga por memória e entra na 2ª (RestartCount 1). Engines compiladas com `./inf_i5.sh engines --parar-ods --pouca-memoria` (o `p2-build` não compilou o decoder: `evidencias/engines-20261201-225218-p2build-falhou.log`); `jfk.wav` transcrito certo (conf 0,90, 929 ms, 1,2 GB de GPU).
 
 **Antes, no notebook (01/12):** O que foi validado no notebook:
@@ -30,33 +32,43 @@ nuvem (`34.66.235.91:9093`).
 
 | Peça | Como fica | Por quê |
 |---|---|---|
-| **I5** (`i5`) | contínuo, GPU | `main` `aabe73b` (única branch), `Dockerfile.jetson` da equipe sem mudança |
-| **P5** (`p5-sim`) | contínuo, **simulado pelo P3** | O repositório `p5` só grava 6 s em WAV (conferido em 01/12): não há serviço |
+| **I5** (`i5`) | contínuo, GPU | `main` `266c658` (única branch, desde 05/12; antes `aabe73b`), `Dockerfile.jetson` da equipe sem mudança |
+| **P5** (`p5-sim`) | contínuo, **simulado pelo P3**, no mesmo formato do P5 real | O P5 real (`p5` `ba277fd`) é um script nativo com microfone USB, sem serviço; o simulado deixa a build testável sem microfone |
 | Engines do Whisper | compiladas uma vez na placa (`./inf_i5.sh engines`) | O P2 não publica engines; o decoder deu falta de memória na placa em 05/11 |
 
-## 2. O P5 simulado
+## 2. O P5 simulado (igual ao P5 real)
 
-O I5 lê o P5 pela memória compartilhada `/dev/shm/jetson_audio_stream_raw`. O pacote tem 8 bytes
-`'<II'`, depois o JSON e depois o PCM S16LE, sempre no início do segmento. O `p5_sim.py` (do P3) usa o
-`pack_shm_packet` do próprio I5 e escreve os metadados no contrato `ods.p5.audio_chunk` do B1.
+Desde 05/12/2026, o `p5_sim.py` entrega ao I5 **o mesmo que o P5 real** (`produtor_shm_ring.py`, `p5` `ba277fd`), para trocar um pelo outro sem mudar nada no I5:
 
-O simulador não é o `mock_p5_shm_producer.py` da equipe, por duas razões:
-- **O I5 não reconecta.** O mock cria o segmento, toca um arquivo e o apaga. O mock seguinte criaria outro
-  segmento, e o I5 continuaria preso ao antigo, sem ouvir nada. O simulador cria o segmento uma vez e o
-  mantém aberto.
-- **O VAD só fecha uma frase quando chega silêncio depois dela.** O simulador manda silêncio contínuo,
-  como um microfone parado. Sem isso, a última frase do arquivo nunca seria transcrita.
+| Aspecto | P5 real e simulado (iguais) |
+|---|---|
+| Segmento | `/dev/shm/jetson_audio_ring_shm` **da placa** (`ipc: host` no `p5-sim` e no `i5`), 65.544 bytes |
+| Layout | cabeçalho `<Q` com o último `frame_id` (0 na criação; 1º frame = 1); 8 posições de 8.192 bytes, posição = `frame_id % 8`; em cada uma `<II` (tam_json, tam_audio) + JSON + PCM; cabeçalho atualizado depois da posição |
+| Áudio | PCM S16LE, mono, 44.100 Hz, blocos de 1.024 amostras (2.048 bytes, ~23,2 ms), no ritmo real; o I5 reamostra para 16 kHz |
+| Metadados | `schema`, `source_id`, `frame_id`, `captured_at` (ISO UTC `+00:00`, microssegundos), `timestamp_sistema_ns`, `payload` {`chunk_index`, `captured_at`, `sample_rate`, `channels`, `sample_format`, `source_id`} |
+| Ciclo de vida | na partida, apaga e recria um segmento que exista; ao sair, fecha e apaga |
 
-O simulador toca os arquivos (wav, ogg ou flac) que o `./inf_i5.sh falar` põe na fila, no ritmo real, e
-depois os apaga. Sem pedido, não toca nada: o A7 da nuvem não recebe pedidos falsos em laço.
+Diferenças, só na origem e no rótulo:
+- **Amostras:** silêncio digital sem pedido; os arquivos que o `./inf_i5.sh falar` põe na fila são decodificados pelo `ffmpeg` da imagem para 44,1 kHz mono e tocados no ritmo real. Sem pedido, o A7 da nuvem não recebe nada.
+- **`source_id`:** `p5-sim-p3` (`P5_SIM_SOURCE_ID`); o real usa `p5-mic-usbc-01`. O I5 não repassa esse campo: publica com `I5_ORIGEM`.
+- **Convivência:** se o segmento existe e o `frame_id` dele anda, o simulador espera sem tocar nele (outro P5 vivo).
 
-Quando a SIS-2 entregar o P5 nativo, ponha `I5_IPC=host` no `inf_i5.local.env` e pare o `p5-sim`.
+**Conferido no notebook (05/12/2026)**, com o consumidor do próprio I5 `266c658` (`ShmAudioConsumer.from_config` com o `pipeline_config.yaml` da equipe) lendo, em separado, o `produtor_shm_ring.py` real (PyAudio falso tocando um tom de 440 Hz) e o `p5_sim.py` (o mesmo tom pela fila). Iguais nos dois: segmento de 65.544 bytes, modo `ring`, 0 saltos de `frame_id`, saída a 16 kHz, `tam_audio` 2.048, mesmas chaves e tipos, `captured_at` no mesmo formato, RMS máximo 0,088. O `tam_json` difere em 10 bytes, só pelo `source_id`. No simulado, o tom de 2,0 s apareceu de 1,3 a 3,3 s do áudio lido. Com o P5 real escrevendo, o simulador esperou; depois que o real parou, assumiu o segmento. Ao sair, o segmento foi apagado.
+
+**Trocar pelo P5 real (microfone USB):**
+```bash
+./inf_i5.sh p5-sim parar          # o simulador apaga o segmento ao sair
+python3 produtor_shm_ring.py      # no clone do p5, com o microfone (SIS-2)
+./inf_i5.sh status                # "Segmento do P5 … (andando)" e "I5 lendo: '/dev/shm/jetson_audio_ring_shm' (modo=ring…"
+# voltar: Ctrl+C no produtor e ./inf_i5.sh p5-sim iniciar
+```
+O I5 `266c658` reconecta sozinho quando o segmento é recriado (confere o inode). O simulado cria o segmento como root (0600); se o `p5-sim` for morto sem parar direito (kill -9) e o segmento ficar, o produtor da SIS-2, rodando como outro usuário, não consegue apagá-lo (o `/dev/shm` tem sticky bit): `sudo rm /dev/shm/jetson_audio_ring_shm` antes.
 
 ## 3. Contornos (sem editar o código do I5)
 
 | Contorno | Motivo | Como desfazer |
 |---|---|---|
-| O comando chama o `src/pipeline.py` com os argumentos do cenário 1 da equipe (`--shm --publish-kafka`, `--origem`), em vez do `run.sh` | O `scripts/1_principal_p5_kafka_p2.sh` fixa `PYTHONPATH=/app`, e o `Dockerfile.jetson` não define `P2_BACKEND`. Na base `l4t-tensorrt`, o `tensorrt` fica em `/usr/lib/python3.10/dist-packages`, fora do caminho padrão (o I1 acrescenta essa pasta). Sem ela, o P2 tenta o ONNX Runtime, e o backend ORT do P2 0.2.0a3 quebra com o `onnxruntime` 1.20.1 que o I5 fixa (`AttributeError ... NotFound`, visto no notebook). Com `P2_BACKEND=trt`, a falta de TensorRT dá erro claro | Quando a VER-4 puser `P2_BACKEND=trt` e a pasta no `PYTHONPATH` do Dockerfile e do script: voltar ao `run.sh 1` |
+| O comando chama o `src/pipeline.py` com os argumentos do cenário 1 da equipe (`--shm --publish-kafka`, `--origem`), em vez do `run.sh` | O `run.sh` é um menu interativo. Desde o `266c658` o ambiente (`P2_BACKEND=trt`, `PYTHONPATH` com o `tensorrt`, `P5_SHM_NAME`, `P5_SHM_MODE`) vem do `Dockerfile.jetson` da equipe, sem sobrescrever (o contorno de 01/12 saiu) | `run.sh 1` não serve sem terminal |
 | `--no-save-json` | Sem isso, o I5 grava um JSON por transcrição dentro do container, sem limite | Montar um volume com rotação, se a equipe quiser os JSON |
 | `I5_MODO=continuo` (padrão) | O teste precisa de transcrição de qualquer fala. O cenário 1 da equipe exige "lexie" no início (KWS por envelope de energia, heurístico) | `I5_MODO=wake-word` no `inf_i5.local.env` |
 
@@ -135,6 +147,7 @@ cd inf_i5 && ./inf_i5.sh      # no p3-main, só esta build (sem ./ods.sh trocar:
 |---|---|---|
 | T-I5C | PASSOU | `i5` e `p5-sim` em `running`, sem reinício nem erro de memória durante o teste |
 | T-P5S | PASSOU | O simulador tocou o áudio até o fim (`[P5-sim] fim de …`) |
+| T-P5F | PASSOU | O I5 abriu `/dev/shm/jetson_audio_ring_shm` em `modo=ring` (o mesmo segmento do P5 real) |
 | T-I5V | PASSOU | O VAD separou fala e o Whisper respondeu (linhas `=> "…"` no log). No modo `wake-word`, lotes descartados pelo KWS viram AVISO |
 | T-I5 | PASSOU | Transcrições novas em `ods.i5.transcript`, com texto |
 | T-I5G | PASSOU | `artifact_version` terminando em `-fp16` (Whisper no TensorRT). `-fp32` seria ONNX Runtime na CPU |
@@ -151,8 +164,8 @@ O texto depende do Whisper e do áudio. O `audio4.ogg` é um exemplo da equipe, 
 
 | Equipe | Pendência |
 |---|---|
-| SIS-2 (P5) | Sem serviço: o repositório só grava 6 s em WAV. Esta build simula o P5 |
-| VER-4 (I5) | O consumidor por memória compartilhada não reconecta quando o segmento é recriado. `Dockerfile.jetson` e `scripts/1_principal` sem `P2_BACKEND=trt` e sem `/usr/lib/python3.10/dist-packages` no `PYTHONPATH`. O `mock_p5_producer.py` (Kafka) importa `librosa`, que não está nos requirements, e monta um envelope diferente do contrato do B1 (`message_type`/`occurred_at` × `captured_at`/`source_id`/`session_id`); o consumidor Kafka do I5 exige o primeiro formato |
+| SIS-2 (P5) | (05/12, `ba277fd`) produtor nativo com microfone USB, sem serviço nem Dockerfile, sem `message_id`/`producer`/`session_id`/`duration_ms` do B1. Esta build simula o P5 no mesmo formato |
+| VER-4 (I5) | (resolvidos no `266c658`: reconexão, `P2_BACKEND`/`PYTHONPATH`, `resource_tracker`) O `mock_p5_producer.py` (Kafka) importa `librosa`, que não está nos requirements, e monta um envelope diferente do contrato do B1 (`message_type`/`occurred_at` × `captured_at`/`source_id`/`session_id`); o consumidor Kafka do I5 exige o primeiro formato |
 | SIS-1 (P2) | Não há engines do Whisper publicadas. O `fddf028` (decoder só com `logits`) nunca rodou na placa (T11). O backend ORT do 0.2.0a3 quebra com o `onnxruntime` 1.20.1 (`onnxruntime_pybind11_state.NotFound`). O `p2-build` cria a pasta da engine com permissão 0700 (o `whisper_engines.sh` libera a leitura depois) |
 
 ## 7. Remover

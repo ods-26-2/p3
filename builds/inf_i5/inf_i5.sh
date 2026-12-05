@@ -28,6 +28,9 @@
 #   ./inf_i5.sh textos [N]   as últimas N transcrições do log do I5 (padrão 20)
 #   ./inf_i5.sh contar       mensagens em ods.i5.transcript
 #   ./inf_i5.sh log [i5|p5-sim]   acompanha o log (Ctrl+C para sair)
+#   ./inf_i5.sh p5-sim parar|iniciar   para (ou volta) o P5 simulado, para usar o P5 real da SIS-2
+#                                  (produtor_shm_ring.py, microfone USB, nativo): o I5 não muda nada,
+#                                  porque o segmento e o formato são os mesmos (ver o p5_sim.py)
 #   ./inf_i5.sh status       containers, engines, memória, disco e Kafka
 #   ./inf_i5.sh parar        derruba a build (volumes mantidos)
 #
@@ -100,6 +103,40 @@ checar_entradas() {
   checar_engines
   livre_ram_mb >/dev/null
   return 0
+}
+
+# Segmento do P5 no /dev/shm da placa (o mesmo do P5 real e do simulado) e se está andando
+SEG_P5=/dev/shm/jetson_audio_ring_shm
+# O simulado cria o segmento como root (0600, como o P5 real faz com o dono dele): sem permissão de
+# leitura aqui, lê de dentro do p5-sim (ipc: host, o mesmo /dev/shm)
+frame_p5() {
+  local cs
+  if [[ -r "$SEG_P5" ]]; then od -An -tu8 -N8 "$SEG_P5" 2>/dev/null | tr -d ' '; return 0; fi
+  cs=$(container_sim)
+  [[ -n "$cs" ]] && docker exec "$cs" od -An -tu8 -N8 "$SEG_P5" 2>/dev/null | tr -d ' '
+  return 0
+}
+segmento_p5() {
+  [[ -e "$SEG_P5" ]] || { echo "ausente (nenhum P5 escrevendo)"; return 0; }
+  local a b; a=$(frame_p5); sleep 0.3; b=$(frame_p5)
+  echo "$(stat -c '%s bytes, dono %U' "$SEG_P5"), frame ${b:-?} $( [[ -n "$a" && "$a" != "$b" ]] && echo '(andando)' || echo '(PARADO)')"
+}
+# Que segmento e modo o I5 abriu (linha "Escutando Shared Memory" mais recente do log)
+fonte_i5() { docker logs "$1" 2>&1 | grep 'Escutando Shared Memory' | tail -1 | sed 's/^.*Escutando Shared Memory //' || true; }
+
+p5_sim() {   # p5_sim parar|iniciar
+  case "${1:-}" in
+    parar)
+      dc stop p5-sim
+      ok "P5 simulado parado (o segmento foi apagado ao sair). Agora rode o P5 real da SIS-2:"
+      echo "  python3 produtor_shm_ring.py   (repositório p5, com o microfone USB; ele cria $SEG_P5)"
+      echo "  o I5 reconecta sozinho ao segmento novo; confira com ./inf_i5.sh status"
+      echo "  para voltar ao simulado: pare o P5 real (Ctrl+C) e ./inf_i5.sh p5-sim iniciar" ;;
+    iniciar)
+      dc up -d --no-deps p5-sim
+      ok "P5 simulado de pé (se o P5 real ainda escrever no segmento, ele espera: ./inf_i5.sh log p5-sim)" ;;
+    *) erro "use: ./inf_i5.sh p5-sim parar|iniciar" ;;
+  esac
 }
 
 # Espera o I5 carregar as engines e abrir a memória compartilhada
@@ -378,6 +415,12 @@ testar() {
   else
     registrar T-I5C FALHOU "I5 e P5 simulado contínuos, sem reinício" "i5 $estado5 ($r5_antes → $r5_depois), p5-sim $estados ($rs_antes → $rs_depois); memória: $oom"
   fi
+  local fonte; fonte=$(fonte_i5 "$c5")
+  if [[ "$fonte" == *"/dev/shm/jetson_audio_ring_shm"* && "$fonte" == *"modo=ring"* ]]; then
+    registrar T-P5F PASSOU "I5 lê o anel do P5 (o mesmo do P5 real)" "$(cut -c1-90 <<<"$fonte")"
+  else
+    registrar T-P5F FALHOU "I5 lê o anel do P5 (o mesmo do P5 real)" "esperado /dev/shm/jetson_audio_ring_shm modo=ring; log: ${fonte:-nenhuma linha 'Escutando Shared Memory'}"
+  fi
   if (( tocou )); then registrar T-P5S PASSOU "P5 simulado tocou o áudio" "$(grep -m1 '^\[P5-sim\] fim de ' "$pasta/p5-sim.log" | cut -c1-90)"
   else registrar T-P5S FALHOU "P5 simulado tocou o áudio" "sem 'fim de' no log do p5-sim em ${I5_TESTE_ESPERA_S}s"; fi
   if (( lotes > 0 )); then registrar T-I5V PASSOU "VAD separou fala e o Whisper respondeu" "$lotes lote(s) transcrito(s) no log$( [[ "$I5_MODO" == wake-word ]] && echo "; KWS: $kws_ok aprovado(s), $kws_desc descartado(s)")"
@@ -433,6 +476,8 @@ status() {
   local c5 cs e; c5=$(container_i5); cs=$(container_sim)
   [[ -n "$c5" ]] && echo "I5: $(docker inspect -f '{{.State.Status}}, {{.RestartCount}} reinícios' "$c5") · modo $I5_MODO · origem $I5_ORIGEM"
   [[ -n "$cs" ]] && echo "P5 simulado: $(docker inspect -f '{{.State.Status}}, {{.RestartCount}} reinícios' "$cs") · $(docker logs --tail 200 "$cs" 2>&1 | grep -E '^\[P5-sim\] (tocando|fim)' | tail -1 || echo 'nada tocado ainda')"
+  echo "Segmento do P5 ($SEG_P5): $(segmento_p5)"
+  [[ -n "$c5" ]] && echo "I5 lendo: $(fonte_i5 "$c5" || true)"
   if [[ -n "$c5" ]]; then
     echo "Últimas transcrições:"
     docker logs --tail 5000 "$c5" 2>&1 | grep -E '=> "' | tail -5 | sed 's/^/  /' || echo "  nenhuma"
@@ -461,5 +506,6 @@ case "${1:-subir}" in
   textos)  shift; textos "$@" ;;
   contar)  contar ;;
   log)     shift; dc logs -f --tail 50 "${1:-i5}" ;;
+  p5-sim)  shift; p5_sim "$@" ;;
   *)       ods_principal "$@" ;;
 esac

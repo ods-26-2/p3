@@ -227,6 +227,7 @@ O dono já mudou os listeners três vezes sem aviso. Se uma build parar de conec
 
 ### Build "inf_i5": I5 contínuo (Whisper na GPU) para o A7 da nuvem (01/12/2026; Jetson 02/12: PASSOU 7/0/0 na nuvem, texto com repetição)
 
+- **05/12/2026 (pedido do usuário; não rodado na placa): I5 `266c658` + P5 simulado IGUAL ao P5 real.** A Jetson só precisa disso para o A7 da nuvem (A7 `e88e4c8` consome só `ods.i5.transcript`; métricas locais, sem S5; Ollama vai com o A7). O `p5_sim.py` foi reescrito como o `produtor_shm_ring.py` (`p5` `ba277fd`): anel `/dev/shm/jetson_audio_ring_shm` (65.544 B, `<Q` + 8 × 8.192), S16LE mono 44,1 kHz, blocos de 1.024 amostras, mesmos metadados, unlink ao sair; só muda a origem (silêncio ou fila via `ffmpeg`) e o `source_id` (`p5-sim-p3`). `p5-sim` e `i5` em `ipc: host`; o `i5` usa o ambiente do `Dockerfile.jetson` (contorno de `PYTHONPATH`/`P2_BACKEND` saiu; `I5_IPC`, `P5_SHM_*` e `P5_SIM_CHUNK_MS` saíram). Notebook: consumidor do I5 `266c658` lendo o produtor real (PyAudio falso) e o simulado: iguais (ring, 0 saltos, mesmas chaves). Novo: `./inf_i5.sh p5-sim parar|iniciar` (trocar pelo P5 real), T-P5F, segmento no `status`. Engines valem (mesmos nomes).
 - **Projeto e serviços:** `builds/inf_i5/` (projeto `ods-inf_i5`, Kafka da nuvem). Sobe `p5-sim` e `i5` contínuos.
   - `i5`: `main` `aabe73b`, `Dockerfile.jetson` da equipe sem mudança, imagem `ods-i5-gpu:<ref>`.
   - `p5-sim`: P5 simulado pelo P3 (`p5_sim.py`, na mesma imagem, `ipc: shareable`; o `i5` usa `ipc: service:p5-sim`).
