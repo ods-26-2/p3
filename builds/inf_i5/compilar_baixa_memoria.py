@@ -227,10 +227,15 @@ class CompiladorEnxuto(TrtCompiler):
         del parser, network, config, builder
         gc.collect()
         if serialized is None:
+            erros = str(self._logger.take_errors())
             dica = ""
-            if self._precisao == "mista" and self._restricao == "obey":
+            if any(m in erros.lower() for m in ("out of memory", "allocation failed", "nvmap")):
+                # 05/12/2026: o decoder misto caiu na mesma alocação de 386 MB que o FP16 puro em 01/12
+                dica = (" (FALTA DE MEMÓRIA, não é a precisão: libere memória e rode de novo; "
+                        "a engine que já ficou pronta não é recompilada)")
+            elif self._precisao == "mista" and self._restricao == "obey":
                 dica = " (precisão mista com OBEY: tente --restricao prefer, WHISPER_RESTRICAO=prefer)"
-            raise BuildError(f"compilação {precision} falhou: {self._logger.take_errors()}{dica}")
+            raise BuildError(f"compilação {precision} falhou: {erros}{dica}")
         return serialized
 
 

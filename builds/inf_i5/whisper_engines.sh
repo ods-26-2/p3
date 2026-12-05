@@ -141,6 +141,7 @@ PY
       # Existe, mas não é mista: o P2 só substitui a pasta com --force (troca no fim, a atual fica até lá)
       forcar_etapa=--force
     fi
+    awk '/^MemAvailable/ { printf "[P3] memória disponível antes de compilar: %d MB\n", $2 / 1024 }' /proc/meminfo
     echo "[P3] compilando $ref com o compilador de pouca memória do P3 (precisão $PRECISAO, restrição ${WHISPER_RESTRICAO:-obey}, workspace ${WHISPER_WORKSPACE_MB:-256} MB, nível ${WHISPER_NIVEL:-1})"
     # shellcheck disable=SC2086
     python3 -u /p3/compilar_baixa_memoria.py "/modelos/whisper-packages/$etapa" --engine-dir "$RAIZ" \

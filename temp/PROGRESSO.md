@@ -530,3 +530,11 @@
 - Guia §5.1 reescrito (feito), T-I5Q na tabela; CLAUDE.md (bullet da inf_i5); PROGRESSO arquivado (23/11–30/11 → PROGRESSO-arquivo-2026-12-05.md).
 - Próximo: commit/push; placa: ./inf_i5.sh engines --parar-ods --mista e ./inf_i5.sh testar.
 
+
+### 2026-12-05 14:30 (placa) — engines --mista: encoder OK, decoder sem memória
+- Log: validacao/inf_i5/evidencias/engines-20261205-140232-mista-decoder-sem-memoria.log.
+- Encoder: 187/1801 camadas em FP32 (DIV 25, POW 25, REDUCE 50, SOFTMAX 12, SQRT 25, SUB 25, SUM 25), OBEY; 1 tática pulada por memória (589 MB); engine 169 MB gravada, teste do P2 ok, pasta trocada.
+- Decoder: 283/3465 em FP32 (como previsto no notebook); FALHOU por memória: NvMap error 12, região '__mye…-consts' de 386.852.608 B (a mesma de 01/12 com o FP16 puro) → "Could not find any implementation for … proj_out/MatMul". Não é a precisão. Em 02/12 o decoder compilou com ~5,4 GB disponíveis (tela e VS Code desligados, --parar-ods).
+- Estado na placa: encoder misto + decoder FP16 antigo (a pasta do decoder não foi trocada); ONNX ficaram em /modelos (o script saiu antes de apagar): a nova tentativa não baixa de novo e só recompila o decoder.
+- P3: compilar_baixa_memoria.py distingue falta de memória (dica nova) da restrição OBEY; whisper_engines.sh registra MemAvailable antes de cada compilação.
+- Próximo: (a) ./inf_i5.sh testar já agora (encoder misto + decoder FP16: mede se o encoder sozinho já melhora); (b) nova janela: sudo systemctl isolate multi-user.target (tela), VS Code remoto fechado, free -m (≥ 5 GB), ./inf_i5.sh engines --parar-ods --mista.
