@@ -567,3 +567,9 @@
 - Notebook: pyflakes ok (só 'unicodedata' sem uso, já existia); corte aplicado aos textos da placa: repetição FP16 → "Oi gente, tô tentando aqui e Tô T T"; texto FP32 intacto; "dois dois" preservado; 450 palavras em ~0 s.
 - Arquivos: inf_i5.env (I5_REF 1b6ae3ea48d0202ebc123f12f000bca15feb8ef5), inf.env (comentário), guia, CLAUDE.md, journal.
 - Próximo (placa): ./inf_i5.sh (constrói ods-i5-gpu:1b6ae3e, sobe), ./inf_i5.sh testar, docker rmi ods-i5-gpu:266c658…, builder prune, fstrim.
+
+### 2026-12-05 17:00 — swap temporário para o decoder misto (pedido do usuário; ~7 GB livres na placa)
+- inf_i5.sh engines --swap[=GB]: swap_ligar (fallocate/mkswap/swapon -p 100 em WHISPER_SWAP_ARQ=/var/lib/ods/swap-whisper; remove sobra anterior), swap_desligar (swapoff, rm, fstrim), fim_engines no trap EXIT (religa ods-*, swap, temporário da lib; substitui o trap do --parar). Log começa com opções, free -m, swapon --show.
+- Disco: com os ONNX já em WHISPER_MODELOS_DIR (decoder-logits + encoder), pede MIN_LIVRE_GB + WHISPER_PICO_GB (4+2) em vez de WHISPER_DISCO_MIN_GB (8). Swap automático = livre − precisa, até WHISPER_SWAP_GB 3; recusa se < 1 ou se o pedido não couber (diz quanto liberar). Com 7 GB livres: 1 GB.
+- Validado: bash -n. Sem shellcheck nem execução (sudo/swap) no notebook.
+- Próximo: commit/push (usuário); placa: ./inf_i5.sh engines --parar-ods --mista --swap (tela e VS Code desligados); ./inf_i5.sh testar; conferir swapon --show sem o arquivo.

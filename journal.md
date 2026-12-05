@@ -395,6 +395,7 @@ Tabela completa, com solução sugerida: [`situacao_componentes.md`](situacao_co
 
 ## 8. Histórico deste arquivo
 
+- **05/12/2026 (7):** pedido: tentar o decoder misto com swap. `./inf_i5.sh engines --swap[=GB]`: swap temporário em disco só durante a compilação, apagado no fim com `fstrim`; tamanho limitado pela regra dos 4 GB livres (com 7 GB livres, 1 GB). Não rodado na placa.
 - **05/12/2026 (6):** `inf_i5` no I5 `1b6ae3e` (só Python: corte de frases repetidas no decodificador e no texto, aliases de "Lexie"); conferido no notebook (pyflakes, corte com textos da placa); falta rodar na placa.
 - **05/12/2026 (5):** decoder misto falhou de novo com 5,7 GB (mais memória que o FP16 puro); encoder misto sozinho não corrigiu o texto. Parado por decisão do usuário; swap temporário em disco anotado para depois. Passo a passo de teste da cadeia do A7 entregue.
 - **05/12/2026 (4):** placa, `engines --mista`: encoder compilado em precisão mista (187 camadas FP32); decoder falhou por falta de memória (a mesma alocação de 386 MB de 01/12), não pela precisão. Na placa: encoder misto + decoder FP16. Próximo: testar assim e recompilar o decoder com a tela e o VS Code desligados. Log em `validacao/inf_i5/evidencias/`.

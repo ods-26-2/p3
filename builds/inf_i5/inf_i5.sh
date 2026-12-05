@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # inf_i5.sh — build "inf_i5": I5 (fala → texto, Whisper na GPU) contínuo, no Kafka da nuvem (P3 / SIS-1).
 #
-#   ./inf_i5.sh engines [--parar-gpu|--parar-ods] [--pouca-memoria] [--mista] [--forcar]
+#   ./inf_i5.sh engines [--parar-gpu|--parar-ods] [--pouca-memoria] [--mista] [--swap[=GB]] [--forcar]
 #                            UMA VEZ, antes de subir: compila as engines do Whisper (encoder e decoder,
 #                                  FP16) em ENGINES_DIR, confere que carregam e transcreve um exemplo.
 #                                  Pula o que já está pronto. Exige WHISPER_DISCO_MIN_GB livres e
@@ -16,6 +16,10 @@
 #                                  --mista: FP16 com a LayerNorm e o Softmax em FP32 (implica
 #                                  --pouca-memoria; recompila a engine que não for mista; a atual fica
 #                                  até a nova ficar pronta). A FP16 pura repetia o português (02/12).
+#                                  --swap[=GB]: swap TEMPORÁRIO em disco só durante a compilação
+#                                  (WHISPER_SWAP_ARQ, prioridade acima do zram; desligado e apagado no
+#                                  fim, com fstrim, mesmo se falhar). Tamanho: o pedido, ou o maior que
+#                                  deixa MIN_LIVRE_GB livres no pico (WHISPER_PICO_GB), até WHISPER_SWAP_GB.
 #                                  --forcar: recompila as duas. Log em resultados/engines-*.log
 #   ./inf_i5.sh              o mesmo que ./inf_i5.sh subir
 #   ./inf_i5.sh subir        confere a placa e as engines, baixa o código, constrói o que falta e sobe
@@ -213,16 +217,52 @@ religar_gpu() {
   PARADAS=()
 }
 
+# ---- swap temporário (engines --swap; 05/12/2026) ----
+# O decoder misto não compilou nem com 5,7 GB disponíveis (05/12): com swap em disco, o kernel tira da
+# memória as páginas paradas (do próprio compilador, do kafka da turma, de outros processos) e sobra mais
+# para a GPU. Prioridade 100, acima do zram da Jetson. Só durante a compilação: desligado e apagado no
+# fim (trap), com fstrim (lição do cartão lento de 02/12). Nunca toca o zram nem outro swap.
+SWAP_ATIVO=nao
+swap_ligar() {   # swap_ligar <GB>
+  local gb=$1 arq=$WHISPER_SWAP_ARQ
+  if [[ -e "$arq" ]]; then
+    aviso "sobrou um swap temporário de outra execução ($arq): desligando e apagando antes"
+    sudo swapoff "$arq" 2>/dev/null || true
+    sudo rm -f "$arq"
+  fi
+  echo "  criando $arq (${gb} GB; pede sudo)"
+  sudo fallocate -l "${gb}G" "$arq" && sudo chmod 600 "$arq" && sudo mkswap "$arq" >/dev/null \
+    && sudo swapon -p 100 "$arq" || { sudo rm -f "$arq"; erro "não consegui ligar o swap temporário em $arq"; }
+  SWAP_ATIVO=sim
+  swapon --show | sed 's/^/    /'
+}
+swap_desligar() {
+  [[ "$SWAP_ATIVO" == sim ]] || return 0
+  SWAP_ATIVO=nao
+  echo "  desligando o swap temporário (traz de volta o que estiver nele; pode levar um minuto)"
+  sudo swapoff "$WHISPER_SWAP_ARQ" || aviso "swapoff falhou: sudo swapoff $WHISPER_SWAP_ARQ && sudo rm -f $WHISPER_SWAP_ARQ"
+  sudo rm -f "$WHISPER_SWAP_ARQ"
+  echo "  fstrim (cartão SD)"; sudo fstrim -v / || aviso "fstrim não rodou: sudo fstrim -v /"
+}
+# Na saída (normal, erro ou Ctrl+C): religa os ods-* parados, desliga o swap, apaga o temporário da lib
+fim_engines() {
+  religar_gpu
+  swap_desligar
+  [[ -f "$APP.secrets.env" ]] || rm -f "$ODS_SEGREDOS_ARQ"
+}
+
 engines() {
-  local parar="" forcar=nao compilador=p2 precisao=fp16 o
+  local parar="" forcar=nao compilador=p2 precisao=fp16 swap="" o
   for o in "$@"; do
     case "$o" in
+      --swap)      swap=auto ;;
+      --swap=*)    swap=${o#--swap=}; [[ "$swap" =~ ^[0-9]+$ && "$swap" -ge 1 ]] || erro "--swap=GB: número inteiro de GB (ex.: --swap=2)" ;;
       --parar-gpu) parar=gpu ;;
       --parar-ods) parar=todos ;;
       --pouca-memoria) compilador=p3 ;;
       --mista)     precisao=mista; compilador=p3 ;;
       --forcar)    forcar=sim ;;
-      *) erro "opção desconhecida para engines: $o (use --parar-gpu, --parar-ods, --pouca-memoria, --mista ou --forcar)" ;;
+      *) erro "opção desconhecida para engines: $o (use --parar-gpu, --parar-ods, --pouca-memoria, --mista, --swap[=GB] ou --forcar)" ;;
     esac
   done
   # Vai compilar? (pastas faltando, --forcar, ou --mista com alguma engine que não é mista)
@@ -245,12 +285,28 @@ engines() {
   construir 0
 
   # Disco conferido DEPOIS da imagem (a construção do I5 ocupa ~1–2 GB): é daqui que a compilação parte
-  local livre; livre=$(livre_gb)
+  local livre precisa baixados=nao; livre=$(livre_gb)
+  # ONNX já baixados (de uma compilação que falhou): o pico é só o da engine nova (WHISPER_PICO_GB)
+  [[ -f "$WHISPER_MODELOS_DIR/whisper-small-decoder-logits.onnx" && -f "$WHISPER_MODELOS_DIR/whisper-small-encoder.onnx" ]] && baixados=sim
+  if [[ "$baixados" == sim ]]; then precisa=$(( MIN_LIVRE_GB + WHISPER_PICO_GB )); else precisa=$WHISPER_DISCO_MIN_GB; fi
   if [[ "$compila" == sim ]]; then
-    (( livre >= WHISPER_DISCO_MIN_GB )) || erro "só ${livre} GB livres; a compilação pede ${WHISPER_DISCO_MIN_GB} GB
-  (os ${MIN_LIVRE_GB} GB de margem do P3 + ONNX, cópias e engines, ~3–4 GB no pico). Veja: docker system df
+    if [[ -n "$swap" ]]; then
+      local cabe=$(( livre - precisa ))
+      (( cabe > WHISPER_SWAP_GB )) && cabe=$WHISPER_SWAP_GB
+      [[ "$swap" == auto ]] && swap=$cabe
+      (( swap >= 1 && swap <= livre - precisa )) || erro "sem disco para o swap: ${livre} GB livres; a compilação pede ${precisa} GB$([[ $baixados == sim ]] && echo " (${MIN_LIVRE_GB} de margem + ${WHISPER_PICO_GB} de pico; ONNX já baixados)"), e o swap de ${swap} GB viria em cima.
+  Libere $(( swap + precisa - livre )) GB (docker system df; imagens sem uso; docker builder prune -af) ou peça menos: --swap=N"
+      ok "disco: ${livre} GB livres = ${precisa} GB da compilação + ${swap} GB de swap temporário (máximo agora: $(( livre - precisa )) GB)"
+    else
+      (( livre >= precisa )) || erro "só ${livre} GB livres; a compilação pede ${precisa} GB
+  (os ${MIN_LIVRE_GB} GB de margem do P3 + ONNX, cópias e engines). Veja: docker system df
   Imagens que não estão em uso: docker images (não apague as do SIS-1 nem as de outras builds sem combinar)"
-    ok "disco para compilar: ${livre} GB livres (mínimo ${WHISPER_DISCO_MIN_GB} GB)"
+      ok "disco para compilar: ${livre} GB livres (mínimo ${precisa} GB$([[ $baixados == sim ]] && echo '; ONNX já baixados'))"
+    fi
+    # A partir daqui, a saída (erro, Ctrl+C ou fim) religa o que for parado e desliga o swap
+    trap fim_engines EXIT
+  elif [[ -n "$swap" ]]; then
+    ok "nada a compilar: --swap ignorado"; swap=""
   fi
 
   # O i5 desta build segura as engines na GPU (~1,2 GB) e as pastas montadas: parado durante a compilação
@@ -269,9 +325,7 @@ engines() {
   if (( ram < WHISPER_RAM_MIN_MB )) && [[ "$compila" == sim ]]; then
     if [[ -n "$parar" ]]; then
       etapa "Parando $([[ $parar == gpu ]] && echo 'os containers ods-* com GPU' || echo 'todos os containers ods-*') durante a compilação (religados no fim)"
-      # Religa mesmo se a compilação falhar ou for interrompida (e apaga o temporário da lib, cujo
-      # trap este substitui)
-      trap 'religar_gpu; [[ -f "$APP.secrets.env" ]] || rm -f "$ODS_SEGREDOS_ARQ"' EXIT
+      # Religados mesmo se a compilação falhar ou for interrompida (trap fim_engines, acima)
       for c in "${alvo[@]}"; do
         echo "  parando $(nome_de "$c")"; docker stop "$c" >/dev/null && PARADAS+=("$c")
       done
@@ -293,15 +347,21 @@ engines() {
     fi
   fi
   ok "memória disponível: ${ram} MB"
+  if [[ -n "$swap" ]]; then
+    etapa "Swap temporário de ${swap} GB só durante a compilação (desligado e apagado no fim)"
+    swap_ligar "$swap"
+  fi
 
   mkdir -p resultados
   local log; log="resultados/engines-$(date +%Y%m%d-%H%M%S).log"
+  { echo "[P3] $(date '+%F %T') opções: $*"; free -m; swapon --show; } > "$log" 2>&1
   etapa "Compilando/conferindo as engines (o decoder leva vários minutos) → $log"
   echo "  se a sessão cair: rode de novo ./inf_i5.sh engines (pula a engine que já ficou pronta)"
   local cod=0
   echo "  compilador: $([[ $compilador == p3 ]] && echo "P3 de pouca memória (workspace ${WHISPER_WORKSPACE_MB:-256} MB, nível ${WHISPER_NIVEL:-1})" || echo 'p2-build do P2'); precisão $precisao$([[ $precisao == mista ]] && echo " (restrição ${WHISPER_RESTRICAO:-obey})")"
-  WHISPER_FORCAR=$forcar WHISPER_COMPILADOR=$compilador WHISPER_PRECISAO=$precisao dc --profile engines run --rm -T whisper-engines < /dev/null 2>&1 | tee "$log" || cod=$?
+  WHISPER_FORCAR=$forcar WHISPER_COMPILADOR=$compilador WHISPER_PRECISAO=$precisao dc --profile engines run --rm -T whisper-engines < /dev/null 2>&1 | tee -a "$log" || cod=$?
   religar_gpu
+  swap_desligar
   if [[ "$i5_estava" == sim ]]; then
     echo "  recriando o i5 (lê as engines da pasta de novo)"
     dc up -d --no-deps --force-recreate i5 >/dev/null || aviso "não consegui recriar o i5: ./inf_i5.sh"

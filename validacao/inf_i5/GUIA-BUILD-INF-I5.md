@@ -218,6 +218,24 @@ sudo fstrim -v /
   - no fim: `swapoff`, apagar o arquivo e `fstrim`.
 - Alternativa sem swap: ONNX com pesos em FP16 antes do parser.
 
+**Swap temporário (`--swap`, 05/12/2026; não rodado na placa):**
+
+```bash
+./inf_i5.sh engines --parar-ods --mista --swap      # tamanho automático
+./inf_i5.sh engines --parar-ods --mista --swap=2    # ou um tamanho pedido
+```
+
+- Cria `WHISPER_SWAP_ARQ` (`/var/lib/ods/swap-whisper`) com prioridade 100, acima do zram, e o liga só
+  durante a compilação.
+- No fim, mesmo se der erro ou houver Ctrl+C: `swapoff`, apaga o arquivo e roda `fstrim`.
+- O log de compilação começa com `free -m` e `swapon --show`.
+- **Tamanho automático:** o maior que deixa `MIN_LIVRE_GB` (4) livres no pico da compilação, até
+  `WHISPER_SWAP_GB` (3).
+- O pico é `WHISPER_PICO_GB` (2) quando os ONNX já estão em `/modelos`. Depois de uma tentativa que
+  falhou, eles já estão, porque só são apagados quando a compilação termina bem.
+- Com 7 GB livres sobra 1 GB para o swap; com 9 GB, os 3 GB.
+- Para conferir que nada sobrou: `swapon --show` (só zram) e `ls /var/lib/ods/swap-whisper` (não existe).
+
 ## 6. Pendências que esta build encontrou
 
 | Equipe | Pendência |
