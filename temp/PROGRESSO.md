@@ -2,9 +2,9 @@
 
 ## Estado atual
 - Aplicação em foco: (05/12) A7 da nuvem: na placa só a inf_i5; Whisper em precisão mista (pedido do usuário)
-- Fase: (05/12) precisão mista escrita e conferida no notebook (grafo ONNX real + tensorrt falso); placa pendente. Antes: inf_i5 no I5 266c658 com P5 simulado igual ao real, commit 786bde8/bdc6773, placa pendente
+- Fase: (05/12) inf_i5 de pé na placa (encoder misto + decoder FP16); precisão mista PARADA (decoder sem memória); swap temporário para tentar depois (usuário)
 - Último resultado: (02/12 noite) reanálise I5 3ecb7fa + P5 ba277fd: compatíveis (simulação, 0 saltos); pytest I5 36/37; defeito resource_tracker (I5 apaga o segmento do P5 ao sair, vale p/ p5_sim); reamostragem bloco a bloco com ruído nas emendas. Nada alterado nas builds. (01/12 noite) I7 7cd86d2 só docs → sem rebuild; I4 29ddb21 não pronto (abrir_fonte inexistente, sem calibrações). Antes: inf 8/0/2, inf_a8 5/0/0 (I7 9e24056), inf_a2 5/0/0, inf_a1 3/0/0; tudo running, 0 reinícios; evidências versionadas; situacao_componentes.md, journal e CLAUDE.md atualizados (sem commit)
-- Próximo passo: (05/12) commit/push (usuário); na placa: atualizar p3-main, ./inf_i5.sh (I5 266c658), ./inf_i5.sh engines --parar-ods --mista (tela e VS Code desligados), ./inf_i5.sh testar (T-I5Q), fstrim; se OBEY falhar: WHISPER_RESTRICAO=prefer. Antes: saída da limpeza das outras builds; remover ods-i5-gpu:aabe73b
+- Próximo passo: (05/12) usuário testa a cadeia do A7 (passo a passo entregue); depois: swap temporário + engines --parar-ods --mista (decoder). Commit das notas de 05/12 tarde pendente
 - Bloqueios / perguntas abertas ao usuário: disco 12 GB livres desde a limpeza de 01/12 (era 4,2 GB); clone da placa na branch "provas" (commit local 11fb3b2) — decidir; commit da inf_i5 — decidir; chave AES do A2 da nuvem = a de teste (02/12, web-app fixo); quem publica ods.p5.audio_chunk; P5 sem serviço (relido 01/12): simulado na inf_i5, recado à SIS-2 pendente; i6.image_analysis não é da placa (02/12); builds/a2 com alterações antigas sem commit
 - Continuidade: journal.md (raiz) = retrato do projeto, atualizar a cada pedido; situacao_componentes.md (raiz) = estado por componente da inf.
 
@@ -545,3 +545,25 @@
 - VAD cortou em lotes de ~10 s + ~4 s (diferente do arquivo inteiro do teste FP32 no notebook).
 - Relatório mostrou encoder=fp16-p2: a pasta do encoder misto ficou 0700 root (P2 mkdtemp; o chmod do whisper_engines.sh só rodava no fim, e o decoder falhou antes). Corrigido: chmod por etapa; precisao_engine diz sem-acesso(0700). Na placa: sudo chmod -R a+rX /var/lib/ods/engines/whisper-small-*.
 - Pergunta do usuário: cadeia do A7 de pé, menos o A7? Resposta: infraestrutura sim (I5 GPU + P5 simulado → ods.i5.transcript na nuvem, contrato ok); qualidade do texto não; P5 simulado (sem microfone); consumo pelo A7 não conferido.
+
+### 2026-12-05 14:45 (placa) — decoder misto falha de novo, agora com 5,7 GB
+- engines-20261205-143604 (evidências): encoder já misto (p3-precisao.json lido depois do chmod, compilado 17:07 UTC); decoder misto: 5724 MB disponíveis antes, mesma falha (região consts 386 MB, NvMap error 12, proj_out/MatMul).
+- Comparação: o FP16 puro compilou em 02/12 com ~5,4 GB (gdm, VS Code e ods-* parados); o misto falha com 5,7 → a precisão mista pede mais memória no build (casts/reformatações em volta das 283 camadas FP32).
+- Os dois testes de 14:33/14:37 já rodaram com o encoder misto (compilado 14:07 local): o encoder misto sozinho não corrigiu o texto.
+- Opções levadas ao usuário: (1) swap temporário em disco com prioridade sobre o zram, só durante a compilação (o kernel tira do RAM as páginas ociosas, inclusive do kafka da turma; cartão SD; fstrim depois); (2) ONNX com pesos em FP16 antes do parser (ilhas FP32 no próprio ONNX, rede strongly typed): a cópia FP32 de 615 MB do parser cai à metade; mais trabalho e não testável aqui; (3) desistir do decoder misto e voltar o encoder ao FP16 (ou manter).
+
+### 2026-12-05 15:00 — parar a precisão mista; swap para depois
+- Usuário: parar aqui, anotar o swap; pediu passo a passo para testar a cadeia do A7. Anotado no CLAUDE.md, guia §5.1 e journal.
+- A7 e88e4c8 (lido): consumidor de ods.i5.transcript com auto.offset.reset=latest (A7 tem de estar de pé antes da fala), sessão por origem (source_id = mic_balcao_1), API na porta 8000: /health, /sessoes, /sessoes/{origem}, /carrinho/{origem}, /gestor, /metricas.
+
+### 2026-12-05 — sys2 no grupo docker (decisão do usuário)
+- Contexto: outro usuário (sys2, SIS-2) rodar `docker exec -it ods-inf_i5-i5-1 ./run.sh` (menu do I5; opções 3 áudio pronto e 4 JSON no Kafka; 1 desaconselhada: duplica o serviço; 2 sem microfone no container).
+- Alternativa oferecida: sudoers só com esse comando. Usuário escolheu o grupo docker.
+- Comando passado ao usuário: sudo usermod -aG docker sys2 (vale em sessões novas; sudo -u sys2 já pega). Desfazer: sudo gpasswd -d sys2 docker. Aviso: grupo docker = root na prática (kafka da turma, builds de outros grupos).
+- Execução na placa: com o usuário (não confirmada).
+
+### 2026-12-05 16:30 — I5 1b6ae3e na inf_i5 (pedido do usuário)
+- Commit novo da VER-4 (05/12 16:02, Mateus Brito): src/TranscriptionWhisper.py (_remover_repeticoes_texto no texto final), whisper_demo.py (_has_repetition_loop: max_ngram 40; 3+ tokens cortam na 2ª repetição), keyword_spotter.py (aliases lele, aixi, laixi, ("l","aixi")), tests/test_shm_consumer.py. Dockerfile.jetson e nomes das engines iguais.
+- Notebook: pyflakes ok (só 'unicodedata' sem uso, já existia); corte aplicado aos textos da placa: repetição FP16 → "Oi gente, tô tentando aqui e Tô T T"; texto FP32 intacto; "dois dois" preservado; 450 palavras em ~0 s.
+- Arquivos: inf_i5.env (I5_REF 1b6ae3ea48d0202ebc123f12f000bca15feb8ef5), inf.env (comentário), guia, CLAUDE.md, journal.
+- Próximo (placa): ./inf_i5.sh (constrói ods-i5-gpu:1b6ae3e, sobe), ./inf_i5.sh testar, docker rmi ods-i5-gpu:266c658…, builder prune, fstrim.

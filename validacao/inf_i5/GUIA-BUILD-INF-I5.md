@@ -3,6 +3,8 @@
 Guia de execução e de teste da build `builds/inf_i5` (P3 · SIS-1), montada em 01/12/2026. Ela faz parte da
 `inf` geral: o `./ods.sh trocar inf` sobe esta build antes, como as `inf_aX`.
 
+**05/12/2026 (tarde): I5 `1b6ae3e` (não rodado na placa).** Só Python: corta frases repetidas no decodificador (a partir de 3 tokens, na 2ª repetição) e no texto final, e aceita mais variações de "Lexie". Imagem nova `ods-i5-gpu:1b6ae3e`; engines iguais. O T-I5Q passa a ver menos repetição; o que pesa é a falta das palavras esperadas.
+
 **05/12/2026: precisão mista no Whisper (não rodada na placa).** `./inf_i5.sh engines --parar-ods --mista` recompila encoder e decoder em FP16 com a LayerNorm e o Softmax em FP32 (seção 5.1). O teste ganhou o T-I5Q, que confere o conteúdo do texto (palavras esperadas do `audio4.ogg`) e a repetição.
 
 **05/12/2026: I5 `266c658` e P5 simulado igual ao P5 real (não rodado na placa).** O `p5_sim.py` foi reescrito para entregar ao I5 exatamente o que o `produtor_shm_ring.py` da SIS-2 (`p5` `ba277fd`) entrega (seção 2); `i5` e `p5-sim` em `ipc: host`; o contorno de `PYTHONPATH`/`P2_BACKEND` saiu (o `Dockerfile.jetson` do `266c658` já traz os dois). Engines: mesmos nomes, as compiladas valem. Novo item no teste: T-P5F. Novo comando: `./inf_i5.sh p5-sim parar|iniciar`.
@@ -34,7 +36,7 @@ nuvem (`34.66.235.91:9093`).
 
 | Peça | Como fica | Por quê |
 |---|---|---|
-| **I5** (`i5`) | contínuo, GPU | `main` `266c658` (única branch, desde 05/12; antes `aabe73b`), `Dockerfile.jetson` da equipe sem mudança |
+| **I5** (`i5`) | contínuo, GPU | `main` `1b6ae3e` (única branch, desde 05/12 à tarde; antes `266c658` e `aabe73b`), `Dockerfile.jetson` da equipe sem mudança |
 | **P5** (`p5-sim`) | contínuo, **simulado pelo P3**, no mesmo formato do P5 real | O P5 real (`p5` `ba277fd`) é um script nativo com microfone USB, sem serviço; o simulado deixa a build testável sem microfone |
 | Engines do Whisper | compiladas uma vez na placa (`./inf_i5.sh engines`) | O P2 não publica engines; o decoder deu falta de memória na placa em 05/11 |
 
@@ -204,6 +206,17 @@ sudo fstrim -v /
 - Custos esperados: engine um pouco maior e mais lenta (conversões FP16↔FP32 em volta de cada LayerNorm).
 - Se o texto continuar ruim, a alternativa é o decoder inteiro em FP32, que pede mais memória para
   compilar (não preparada).
+
+### Resultado na placa (05/12/2026) e o que fica para depois
+
+- O encoder misto compilou (187 camadas em FP32) e foi testado: o T-I5Q falhou (1/5 e 0/5 palavras, confiança 0,24–0,38).
+- O decoder misto não compila: mesma região de 386 MB (NvMap error 12), mesmo com 5,7 GB disponíveis. O FP16 puro compilou com 5,4 GB em 02/12.
+- Logs: `evidencias/engines-20261205-140232-…` e `engines-20261205-143604-…`; testes: `evidencias/aceite-inf_i5-20261205-14*.txt`.
+- Parado por decisão do usuário. **Próxima tentativa: swap temporário em disco** só durante a compilação:
+  - uns 3 GB, com prioridade acima do zram;
+  - o `kafka` da turma pode ter páginas paradas levadas ao disco;
+  - no fim: `swapoff`, apagar o arquivo e `fstrim`.
+- Alternativa sem swap: ONNX com pesos em FP16 antes do parser.
 
 ## 6. Pendências que esta build encontrou
 
