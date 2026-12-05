@@ -36,6 +36,14 @@ da saída), o resto em FP16:
   A contagem por tipo vai ao log e a p3-precisao.json, na pasta da engine (o P2 não lista a pasta).
   O arquivo da engine continua fp16.engine e a versão termina em -fp16 (é o que o I5 pede ao P2).
 
+Cache de arquivos (05/12/2026): na Jetson, a memória da GPU (NvMap) não toma memória do cache de
+arquivos. O decoder misto falhou 3 vezes com ~5,5 GB "disponíveis", dos quais só ~2 GB livres e ~3,8 GB
+em cache; o FP16 puro compilou em 02/12 logo depois de um drop_caches. Durante a compilação o próprio
+ONNX (615 MB) entra no cache 3 vezes (lido no pacote, copiado para a pasta da engine, regravado com os
+eixos fixos). Por isso, antes do build: grava no disco (fsync) e pede ao kernel que solte do cache
+(posix_fadvise DONTNEED) esses 3 arquivos, e apaga o temporário logo depois do parser. Não pede root.
+O inf_i5.sh esvazia o cache inteiro (drop_caches) antes de começar.
+
 A pasta gerada é a mesma do p2-build (<artifact_id>-<artifact_version>, manifest.json, fp16.engine), e o
 I5 a carrega pelo p2.load igual. O manifest.json registra "p2-build <versão>" (é o write_compiled do P2).
 """
@@ -123,6 +131,31 @@ def marcar_fp32(network: trt.INetworkDefinition) -> Counter[str]:
     return contagem
 
 
+def soltar_cache(*arquivos: Path) -> None:
+    """Grava no disco e pede ao kernel que solte do cache de páginas (sem root). Erros só vão ao log."""
+    for arq in arquivos:
+        try:
+            fd = os.open(arq, os.O_RDONLY)
+        except OSError:
+            continue
+        try:
+            os.fsync(fd)
+            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+        except OSError as err:
+            logger.warning("não consegui soltar %s do cache: %s", arq, err)
+        finally:
+            os.close(fd)
+
+
+def memoria_mb() -> str:
+    campos = {}
+    with open("/proc/meminfo", encoding="ascii") as f:
+        for linha in f:
+            nome, valor = linha.split(":", 1)
+            campos[nome] = int(valor.split()[0]) // 1024
+    return f"livre {campos.get('MemFree', 0)} MB, disponível {campos.get('MemAvailable', 0)} MB, cache {campos.get('Cached', 0)} MB"
+
+
 class CompiladorEnxuto(TrtCompiler):
     """TrtCompiler do P2 com o compile() trocado; platform() e smoke_test() são os do P2."""
 
@@ -133,6 +166,7 @@ class CompiladorEnxuto(TrtCompiler):
         self._precisao = precisao
         self._restricao = restricao
         self._contagem: Counter[str] = Counter()
+        self.origens: list[Path] = []   # ONNX do pacote (main), para soltar do cache
 
     def compile(
         self,
@@ -142,6 +176,8 @@ class CompiladorEnxuto(TrtCompiler):
         profiles: Mapping[str, ShapeProfile],
     ) -> OnnxIO:
         fixado = self._fixar_eixos(onnx_path, engine_path.parent, profiles)
+        # Os ONNX já lidos (pacote e cópia na pasta da engine) saem do cache antes do TensorRT começar
+        soltar_cache(*self.origens, onnx_path)
         try:
             serialized = self._construir(fixado, precision, profiles)
         except (RuntimeError, TypeError) as err:
@@ -195,6 +231,11 @@ class CompiladorEnxuto(TrtCompiler):
             erros = "; ".join(parser.get_error(i).desc() for i in range(parser.num_errors))
             self._logger.take_errors()
             raise BuildError(f"parser ONNX do TensorRT falhou: {erros}")
+        # Pesos já no parser: o ONNX lido sai do cache e, se for o temporário, do disco
+        soltar_cache(onnx_path)
+        if onnx_path.name.startswith(".fixado-"):
+            onnx_path.unlink(missing_ok=True)
+        logger.info("memória depois do parser: %s", memoria_mb())
         config = builder.create_builder_config()
         config.set_memory_pool_limit(trt.MemoryPoolType.WORKSPACE, self._workspace_mb * BYTES_PER_MB)
         config.builder_optimization_level = self._nivel
@@ -222,6 +263,7 @@ class CompiladorEnxuto(TrtCompiler):
             "compilando %s em %s (workspace %d MB, otimização nível %d)",
             onnx_path.name, precision, self._workspace_mb, self._nivel,
         )
+        logger.info("memória antes do build: %s", memoria_mb())
         serialized = builder.build_serialized_network(network, config)
         # Libera rede, parser e builder (pesos FP32 e FP16) antes de desserializar a engine para conferir
         del parser, network, config, builder
@@ -260,6 +302,9 @@ def main(argv: list[str] | None = None) -> int:
         package = read_package(args.pacote)
         io = validate_package(package)
         gc.collect()
+        compilador = CompiladorEnxuto(args.workspace_mb, args.nivel, args.precisao, args.restricao)
+        compilador.origens = [package.onnx_path.resolve()]
+        logger.info("memória no início: %s", memoria_mb())
         destino = write_compiled(
             package,
             io,
@@ -267,7 +312,7 @@ def main(argv: list[str] | None = None) -> int:
             force=args.force,
             stamp=BuildStamp(built_at=datetime.now(timezone.utc), tool_version=version("p2")),
             precisions=("FP16",),
-            compiler=CompiladorEnxuto(args.workspace_mb, args.nivel, args.precisao, args.restricao),
+            compiler=compilador,
         )
     except BuildError as err:
         logger.error("%s", err)

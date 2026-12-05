@@ -395,6 +395,7 @@ Tabela completa, com solução sugerida: [`situacao_componentes.md`](situacao_co
 
 ## 8. Histórico deste arquivo
 
+- **05/12/2026 (8):** swap de 2 GB não resolveu (decoder misto, mesma falha). Causa provável: só 2 GB livres de fato (3,8 GB em cache de arquivos, que o NvMap não toma). Correção: cache esvaziado sempre antes de compilar e ONNX soltos do cache pelo compilador. Não rodado na placa.
 - **05/12/2026 (7):** pedido: tentar o decoder misto com swap. `./inf_i5.sh engines --swap[=GB]`: swap temporário em disco só durante a compilação, apagado no fim com `fstrim`; tamanho limitado pela regra dos 4 GB livres (com 7 GB livres, 1 GB). Não rodado na placa.
 - **05/12/2026 (6):** `inf_i5` no I5 `1b6ae3e` (só Python: corte de frases repetidas no decodificador e no texto, aliases de "Lexie"); conferido no notebook (pyflakes, corte com textos da placa); falta rodar na placa.
 - **05/12/2026 (5):** decoder misto falhou de novo com 5,7 GB (mais memória que o FP16 puro); encoder misto sozinho não corrigiu o texto. Parado por decisão do usuário; swap temporário em disco anotado para depois. Passo a passo de teste da cadeia do A7 entregue.

@@ -236,6 +236,17 @@ sudo fstrim -v /
 - Com 7 GB livres sobra 1 GB para o swap; com 9 GB, os 3 GB.
 - Para conferir que nada sobrou: `swapon --show` (só zram) e `ls /var/lib/ods/swap-whisper` (não existe).
 
+**Placa 05/12 20:26, com swap de 2 GB: falhou igual.**
+- Log: `evidencias/engines-20261205-202611-mista-swap-sem-memoria.log`.
+- Memória antes: 5,5 GB disponíveis, mas só 2 GB livres; 3,8 GB eram cache de arquivos.
+- Na Jetson, a memória da GPU (NvMap) não toma memória do cache, como já aconteceu com o I1 em 14/11.
+- Em 02/12 o FP16 compilou logo depois de um `drop_caches`. O script só esvaziava o cache abaixo de
+  `WHISPER_RAM_MIN_MB`.
+- Desde então, o `engines` sempre esvazia o cache antes de compilar.
+- O compilador também tira do cache os ONNX que ele mesmo lê e grava: `fsync` + `posix_fadvise`, sem root.
+- O log mostra memória livre, disponível e em cache no início, depois do parser e antes do build.
+- O swap fica como opção, sem prova de ajuda.
+
 ## 6. Pendências que esta build encontrou
 
 | Equipe | Pendência |

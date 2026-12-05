@@ -573,3 +573,10 @@
 - Disco: com os ONNX já em WHISPER_MODELOS_DIR (decoder-logits + encoder), pede MIN_LIVRE_GB + WHISPER_PICO_GB (4+2) em vez de WHISPER_DISCO_MIN_GB (8). Swap automático = livre − precisa, até WHISPER_SWAP_GB 3; recusa se < 1 ou se o pedido não couber (diz quanto liberar). Com 7 GB livres: 1 GB.
 - Validado: bash -n. Sem shellcheck nem execução (sudo/swap) no notebook.
 - Próximo: commit/push (usuário); placa: ./inf_i5.sh engines --parar-ods --mista --swap (tela e VS Code desligados); ./inf_i5.sh testar; conferir swapon --show sem o arquivo.
+
+### 2026-12-05 20:40 (placa) — swap de 2 GB não resolveu; causa provável = cache de arquivos
+- Log engines-20261205-202611 (evidências): free -m antes: total 7620, used 1737, free 2027, buff/cache 3855, available 5505; swap-whisper 2 GB prio 100 ativo (0 B usados no início); decoder misto: mesma falha (consts 386 MB, NvMap error 12).
+- Hipótese: o NvMap não recupera cache de páginas (lição do I1 14/11: drop_caches resolveu OUT_OF_MEMORY); 02/12 (FP16 compilou) teve drop_caches (ram < 4000 → --parar-ods → drop); 05/12 (3 falhas) não teve (ram ≥ 4000). Durante a compilação o ONNX de 615 MB entra no cache 3x (pacote lido, cópia na pasta da engine, .fixado regravado).
+- Correção: inf_i5.sh engines sempre faz sync + drop_caches antes de compilar (e mostra free -m); compilar_baixa_memoria.py: soltar_cache() (fsync + posix_fadvise DONTNEED) no ONNX do pacote e na cópia antes do parser, no ONNX lido depois do parser, apaga o .fixado logo depois do parser; memoria_mb() no log (início, depois do parser, antes do build).
+- Notebook: pyflakes ok; bash -n ok; soltar_cache num arquivo de 300 MB em disco real: cache −300 MB, livre +300 MB (em tmpfs não tem efeito); teste de marcação ok.
+- Próximo: commit/push; placa: ./inf_i5.sh engines --parar-ods --mista (sem --swap; tela e VS Code desligados); ver no log "memória antes do build".

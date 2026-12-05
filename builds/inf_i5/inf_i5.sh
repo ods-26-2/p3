@@ -351,6 +351,14 @@ engines() {
     etapa "Swap temporário de ${swap} GB só durante a compilação (desligado e apagado no fim)"
     swap_ligar "$swap"
   fi
+  # Sempre que for compilar (05/12/2026): a memória da GPU (NvMap) não toma a do cache de arquivos. O
+  # decoder misto falhou 3 vezes com ~5,5 GB "disponíveis" e só ~2 GB livres (3,8 GB de cache); o FP16
+  # compilou em 02/12 logo depois de um drop_caches (antes ele só rodava com menos de WHISPER_RAM_MIN_MB).
+  if [[ "$compila" == sim ]]; then
+    etapa "Esvaziando o cache de arquivos antes de compilar (pede sudo)"
+    sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null || aviso "drop_caches não aplicado"
+    free -m | sed 's/^/    /'
+  fi
 
   mkdir -p resultados
   local log; log="resultados/engines-$(date +%Y%m%d-%H%M%S).log"
