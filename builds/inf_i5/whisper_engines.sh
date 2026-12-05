@@ -147,6 +147,9 @@ PY
     python3 -u /p3/compilar_baixa_memoria.py "/modelos/whisper-packages/$etapa" --engine-dir "$RAIZ" \
       --workspace-mb "${WHISPER_WORKSPACE_MB:-256}" --nivel "${WHISPER_NIVEL:-1}" \
       --precisao "$PRECISAO" --restricao "${WHISPER_RESTRICAO:-obey}" $forcar_etapa
+    # Leitura para o usuário da placa logo depois de cada etapa: o P2 cria a pasta 0700 (root), e se a
+    # etapa seguinte falhar o chmod do fim não roda (05/12/2026: encoder misto ficou ilegível para o ods)
+    chmod -R a+rX "$RAIZ/$ref"
   done
   echo "[P3] compilação (P3) terminou em $(( $(date +%s) - inicio )) s"
 else

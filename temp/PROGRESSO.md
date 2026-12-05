@@ -538,3 +538,10 @@
 - Estado na placa: encoder misto + decoder FP16 antigo (a pasta do decoder não foi trocada); ONNX ficaram em /modelos (o script saiu antes de apagar): a nova tentativa não baixa de novo e só recompila o decoder.
 - P3: compilar_baixa_memoria.py distingue falta de memória (dica nova) da restrição OBEY; whisper_engines.sh registra MemAvailable antes de cada compilação.
 - Próximo: (a) ./inf_i5.sh testar já agora (encoder misto + decoder FP16: mede se o encoder sozinho já melhora); (b) nova janela: sudo systemctl isolate multi-user.target (tela), VS Code remoto fechado, free -m (≥ 5 GB), ./inf_i5.sh engines --parar-ods --mista.
+
+### 2026-12-05 14:40 (placa) — testar com encoder misto: T-I5Q FALHOU
+- aceite-inf_i5-20261205-143319 (4,4 GB livres): 8/1/0; texto "Oi gente, tô tentando aqui... Eu tô de dieta, eu tô de..." (conf 0,34/0,38, uncertain); palavras 1/5; sem repetição longa (corte do 266c658).
+- aceite-inf_i5-20261205-143756 (5,4 GB livres, i5 recém-recriado: 2ª compilação tentada?): 8/1/0; "O que é? É, é" (conf 0,29/0,24); 0/5. Log da 2ª compilação não recebido.
+- VAD cortou em lotes de ~10 s + ~4 s (diferente do arquivo inteiro do teste FP32 no notebook).
+- Relatório mostrou encoder=fp16-p2: a pasta do encoder misto ficou 0700 root (P2 mkdtemp; o chmod do whisper_engines.sh só rodava no fim, e o decoder falhou antes). Corrigido: chmod por etapa; precisao_engine diz sem-acesso(0700). Na placa: sudo chmod -R a+rX /var/lib/ods/engines/whisper-small-*.
+- Pergunta do usuário: cadeia do A7 de pé, menos o A7? Resposta: infraestrutura sim (I5 GPU + P5 simulado → ods.i5.transcript na nuvem, contrato ok); qualidade do texto não; P5 simulado (sem microfone); consumo pelo A7 não conferido.

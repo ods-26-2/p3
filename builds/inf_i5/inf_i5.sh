@@ -76,7 +76,9 @@ checar_gpu() {
 
 precisao_engine() {   # precisao_engine <ref>: mista, fp16 (do P3) ou fp16-p2 (p2-build, sem registro)
   local j="$ENGINES_DIR/$1/p3-precisao.json"
-  if [[ ! -f "$j" ]]; then echo fp16-p2
+  # Pasta só do root (o P2 cria 0700): não dá para saber daqui (sudo chmod -R a+rX <pasta>)
+  if [[ -d "$ENGINES_DIR/$1" && ! -r "$ENGINES_DIR/$1" ]]; then echo "sem-acesso(0700)"
+  elif [[ ! -f "$j" ]]; then echo fp16-p2
   elif grep -q '"precisao": "mista"' "$j"; then echo mista
   else echo fp16; fi
 }

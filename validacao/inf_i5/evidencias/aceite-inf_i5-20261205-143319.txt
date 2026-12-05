@@ -1,0 +1,25 @@
+Teste de aceitação da build inf_i5 — 2026-12-05 14:34:14 — ods-pc
+Kafka: 34.66.235.91:9093 · I5 266c658, modo continuo, origem mic_balcao_1 · áudio audio4.ogg · desde 2026-12-05T17:33:19Z
+Engines: encoder-1.0.0=fp16-p2 decoder-1.0.0=fp16-p2 
+Memória disponível: 4367 MB → 4233 MB
+
+T-I5C  PASSOU  I5 e P5 simulado contínuos, sem reinício   running; RestartCount i5 0, p5-sim 0
+T-P5F  PASSOU  I5 lê o anel do P5 (o mesmo do P5 real)     '/dev/shm/jetson_audio_ring_shm' (modo=ring, poll=5.0ms, target_sr=16000Hz)...
+T-P5S  PASSOU  P5 simulado tocou o áudio                   [P5-sim] fim de 20261205-143325-audio4.ogg: até o frame 250605
+T-I5V  PASSOU  VAD separou fala e o Whisper respondeu       2 lote(s) transcrito(s) no log
+T-I5   PASSOU  transcrições em ods.i5.transcript          2 novas; 1ª: "Oi gente, tô tentando aqui..."
+T-I5Q  FALHOU  texto sem repetição e com as palavras esperadas palavras 1/5 (mín. 3; faltam: almoço,pedido,frita,reais); trio repetido 2x; mesma palavra 1x seguidas
+T-I5G  PASSOU  Whisper na GPU (TensorRT)                    artifact_version whisper-small-decoder-1.0.0-fp16
+T-I5O  PASSOU  source_id = I5_ORIGEM (mic_balcao_1)         2 de 2
+T-C1   PASSOU  contrato ods.i5.transcript (validador do I5) 2 de 2 válidas
+
+Texto publicado (todas as mensagens novas, até 400 caracteres):
+  Oi gente, tô tentando aqui... Eu tô de dieta, eu tô de...
+
+Transcrições no log do I5 desde o início do teste:
+  [1364.54s -> 1374.56s] (conf: 0.34 ⚠️ (baixa confiança) | uncertain: True | 558ms) => "Oi gente, tô tentando aqui..."
+  [1374.56s -> 1378.94s] (conf: 0.38 ⚠️ (baixa confiança) | uncertain: True | 357ms) => "Eu tô de dieta, eu tô de..."
+
+Mensagens em ods.i5.transcript, todas as origens: 42 → 44
+
+Resumo: PASSOU 8, FALHOU 1, AVISO 0
