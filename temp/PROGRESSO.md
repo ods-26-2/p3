@@ -594,3 +594,8 @@
 - 20:30 — Feito: a6.env (A6 9b6f0fa, S6 1f71c26), a6 compose (kafka-topicos 2 JVMs, A6_VIDEO_DIR), a6.sh (antes_de_construir com reaproveitar_imagem S6/A6; T-A6T arquivo traj_<id>.json; T-A6M translate ou /api/state; T-I4/T-A6I AVISO no calibrado; trajetoria só confere); inf_i4.env (I4 4252c0a, I4_MODO, I4_USUARIOS, I4_BASE_VERSAO, blobs); inf_i4 compose (i4-base + i4, comando por modo, volume i4-cache, kafka-topicos); inf_i4.sh (ETAPAS base+i4, aviso de blobs, padrões de log dos dois modos, AVISO calibrado); comum/lib.sh (antes_de_construir, reaproveitar_imagem); comum/preparar-codigo.sh (pulo quando já no commit). Docs: GUIA-BUILD-A6, GUIA-RAPIDO a6, GUIA-BUILD-INF-I4 §0, CLAUDE.md §5, situacao_componentes, builds/README, journal.
 - Validação: só notebook (ver Estado atual). Próximo: placa.
 - 20:45 — a6.sh subir_base: também sobe a inf_i4 quando o i4 de pé roda imagem diferente de ods-i4-p3:<I4_REF> (antes só se a base estivesse parada).
+
+### 2026-12-08 21:10 — inf_a8: I7 d7e39ed + envio de mosaicos (pedido do usuário)
+- Feito: inf_a8.env I7_REF=d7e39ed (main; +envio_mosaicos.py sobre o 9e24056, só stdlib + cv2), I7_SOURCE_ID=12312312312312/cam-entrada (envio exige CNPJ); compose do i7 com MOSAICO_ENVIO_URL/MOSAICO_TOKEN de I7_MOSAICO_*; inf_a8.local.env (fora do Git) com URL http://34.95.227.33:3000 e token; .exemplo com modelo; comentários (env, compose, i7_continuo.py), journal, CLAUDE.md.
+- Conferido: i7_continuo.py põe scripts/ no sys.path (import envio_mosaicos ok); T-I7 filtra por I7_SOURCE_ID (segue valendo).
+- Validação: só notebook (YAML, bash -n). Placa: ./inf_a8.sh (constrói ods-i7-gpu:d7e39ed) e ./inf_a8.sh testar; log do i7 deve mostrar o envio (resumo do enviador). Remover ods-i7-gpu:9e24056 depois de validar.

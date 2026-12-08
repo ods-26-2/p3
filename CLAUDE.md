@@ -189,6 +189,7 @@ O dono já mudou os listeners três vezes sem aviso. Se uma build parar de conec
 
 ### Build "inf_a8": I7 contínuo para o A8 da nuvem (27/11/2026; Jetson: PASSOU 5/0/0 na nuvem)
 
+- **08/12/2026 (pedido do usuário; não rodado na placa):** I7 `main` `d7e39ed` (envio opcional dos mosaicos ao A8, `scripts/envio_mosaicos.py`; `MOSAICO_ENVIO_URL`/`MOSAICO_TOKEN` vêm de `I7_MOSAICO_*` do `inf_a8.local.env`, fora do Git) e `I7_SOURCE_ID=12312312312312/cam-entrada` (o envio exige CNPJ).
 - **Projeto e serviço:** `builds/inf_a8/` (projeto `ods-inf_a8`) sobe só o `i7` contínuo. Desde 27/11 usa o I7 `development` `9e24056` (Jetson 28/11: 5/0/0, `aceite-inf_a8-20261128-120413.txt`) (contém a `main` `1441bbb`; valida o contrato antes de publicar; `SALVAR_MOSAICOS=publicados`). A `inf` não tem mais I7. A engine `app-plates-1.0.0` é a da `inf_a4`.
 - **Entrada:** lê o `cam0.mp4` de `/var/lib/ods/videos` (só leitura, `create_host_path: false`) em laço. Não usa o `VER5.mp4` da SIS-2: as placas dele não são brasileiras, e o I7 descartou todas como "Inválida" na placa em 27/11. A câmera real do P4 não funciona. Segue com pausa de `I7_PAUSA_S`. O laço está no comando do compose: se o I7 falhar, o container sai e o Docker reinicia.
 - **Ritmo:** com `I7_TEMPO_REAL=sim`, o `i7_continuo.py` (do P3) faz o I7 ler no ritmo do vídeo. Ele troca o `cv2.VideoCapture` e roda o script do I7 por `runpy`, sem editar o código.

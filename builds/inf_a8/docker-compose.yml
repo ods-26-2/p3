@@ -119,6 +119,9 @@ services:
       KAFKA_BROKER: ${KAFKA_BROKER}
       KAFKA_TOPICO: ods.i7.plate_read
       SOURCE_ID: ${I7_SOURCE_ID:-cam-entrada}
+      # (main d7e39ed) envio opcional dos mosaicos ao A8; vazio = desligado; valores no inf_a8.local.env
+      MOSAICO_ENVIO_URL: ${I7_MOSAICO_ENVIO_URL:-}
+      MOSAICO_TOKEN: ${I7_MOSAICO_TOKEN:-}
     volumes:
       # Pasta de vídeos (a do P3, VIDEO_DIR): só leitura, e sem criar a pasta se ela faltar (o up falha)
       - type: bind
