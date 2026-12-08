@@ -10,14 +10,38 @@ p4-sim ──INV2.mp4 (memória compartilhada P4R1)──> i4 ──ods.i4.sign 
    (build inf_i4)                                (inf_i4)                                    │  ▲
                                                            ods.s6.synthesis.command ─────────┘  │
                                                    s6 ──── ods.s6.synthesis.reply ──────────────┘
-                                                (build a6) └── ods.s6.synthesis.trajectory (S6 d06db83; o A6 534db9c não assina)
+                                                (build a6) └── ods.s6.synthesis.trajectory ─────────────> a6 (desde o 9b6f0fa)
 ```
 
 | Componente | Repositório e commit | Onde | Observação |
 |---|---|---|---|
-| A6 (APL-2) | `a6` `main` `534db9c` (04/12; antes `bc08735`, `f9bd2d8`) | `builds/a6` | Dockerfile da equipe, `--no-mock`, porta 8086 |
-| S6 (INV-2) | `s6` `main` `d06db83` (04/12; antes `6cac9d6`) | `builds/a6` | Dockerfile da equipe; grupo `S6-synthesis-jetson`; trajetória pelo Kafka |
-| I4 (INV-2) | `i4` `main` `d003f95` (03/12) | `builds/inf_i4` | imagem do P3 (`pyarrow==17.0.0`), modelo geral, `--expr-rules padrao` |
+| A6 (APL-2) | `a6` `main` `9b6f0fa` (08/12; antes `534db9c`, `bc08735`, `f9bd2d8`) | `builds/a6` | Dockerfile da equipe, `--no-mock`, porta 8086; assina a trajetória do S6 |
+| S6 (INV-2) | `s6` `main` `1f71c26` (05/12; código da imagem = `d06db83`) | `builds/a6` | Dockerfile da equipe; grupo `S6-synthesis-jetson`; trajetória pelo Kafka |
+| I4 (INV-2) | `i4` `main` `4252c0a` (05/12; antes `d003f95`) | `builds/inf_i4` | imagem do P3 (`pyarrow==17.0.0`) em duas partes; **modo calibrado** (`I4_MODO`, usuários `hugo,lucas,giulia`) |
+
+## Atualização de 08/12/2026 (pedido do usuário; não rodada na placa)
+
+- **A6 `9b6f0fa`:** assina `ods.s6.synthesis.trajectory`, grava cada trajetória em
+  `/app/avatar/entry/traj_<trajectory_id>.json` e, com `--no-mock`, **a tela deixa de usar o S6 simulado**: o
+  `/api/translate` espera a trajetória real até 18 s (senão responde `ENVIADO_AO_BARRAMENTO` e a tela a pega pelo
+  `/api/state`). Léxico de 94 sinais (atendimento/energia), mesma versão `lexicon-a6-1.3`. `A6_VIDEO_DIR=/videos`
+  (com a sessão `file_<nome>` do P4 real, a tela toca `<nome>.mp4`). O `.glb` do avatar continua dependendo do
+  Blender, fora da imagem.
+- **S6 `1f71c26`:** só `calibragem/*.parquet`, que a imagem não copia: o `./a6.sh subir` põe a tag nova na imagem
+  `ods-s6:d06db83…` (sem build). O léxico do S6 segue com 20 sinais: frases do vocabulário novo voltam com
+  `unknown_signs` (o teste usa "o aluno foi ao banco", que está nos dois).
+- **I4 `4252c0a`, modo calibrado** (o que o perfil `jetson` da INV-2 roda agora): DTW com os exemplos de
+  `hugo`, `lucas` e `giulia` (94 sinais = o léxico do A6), cache do reconhecedor versionado (partida em segundos).
+  Só publica o sinal **reconhecido**; não publica `ods.i4.facial_marker`. Se a pessoa do `INV2.mp4` não estiver
+  calibrada, o I4 fecha o sinal e não publica nada: T-I4 e T-A6I ficam AVISO (não FALHOU). Voltar ao modelo geral:
+  `I4_MODO=geral` no `builds/inf_i4/inf_i4.local.env` e `../inf_i4/inf_i4.sh subir`.
+- **Subida mais rápida:** imagem do I4 em base (`ods-i4-base:py311-1`, torch + requirements, construída uma vez) +
+  código do commit (segundos); tag reaproveitada quando o commit não muda o que entra na imagem (S6); os
+  `kafka-topicos` das duas builds fazem uma listagem e só criam o que falta (2 JVMs em vez de 8 no A6);
+  `preparar-codigo.sh` não refaz checkout nem `fsck` de clone que já está no commit.
+- **Na placa, 1ª vez:** a base do I4 é construída (demora como antes); depois `sudo fstrim -v /`. A imagem antiga
+  `ods-i4-p3:d003f95…` pode sair: `docker rmi ods-i4-p3:d003f95ea6708dc7369356fc7dde069247a86ae2` (e
+  `ods-a6:534db9c…`, `ods-s6:d06db83…` só depois de conferir que os novos rodam; a do S6 é a mesma imagem).
 | P4 | simulado pelo P3 | `builds/inf_i4` | `p4_video_sim.py`, toca o `INV2.mp4` quando pedido |
 
 Fora, pelo código: o A6 não consome I5, P5 nem S4 (a 6c os lista).
@@ -95,20 +119,21 @@ Rodar do worktree **`/opt/ods/p3-main`**, só com os scripts da build (sem `./od
 | T-S6 | PASSOU | o S6 real respondeu com `correlation_id` do comando, `status OK`, envelope válido |
 | T-S6J | PASSOU | o S6 publicou a trajetória em `ods.s6.synthesis.trajectory` com o `trajectory_id` da resposta, envelope `EV-SERVICO` válido, `frame_count` = quadros = o da resposta |
 | T-A6R | PASSOU | o A6 consumiu a resposta do S6 real (`correlation_id` no histórico do A6, `/app/mensagens_recebidas_kafka/historico_kafka.jsonl`) |
-| **T-A6T** | **AVISO** | **a trajetória do S6 real não chega ao A6:** o A6 `534db9c` não assina `ods.s6.synthesis.trajectory` (espera a atualização da APL-2; PASSOU quando o `trajectory_id` aparecer no histórico do A6) |
-| **T-A6M** | **AVISO** | **a tela usa a trajetória do S6 simulado do A6, não a do S6 real** (defeito do A6, abaixo) |
+| T-A6T | PASSOU | o A6 gravou a trajetória do S6 real em `/app/avatar/entry/traj_<trajectory_id>.json` (A6 `9b6f0fa`; antes AVISO) |
+| T-A6M | PASSOU | a tela mostra a trajetória do S6 real: o `/api/translate` devolve `kafka://ods.s6.synthesis.trajectory/<id>` ou o `/api/state` a mostra (antes AVISO: S6 simulado) |
 | T-P4S | PASSOU | o P4 simulado tocou o `INV2.mp4` até o fim (104 quadros + 90 pretos de cauda) |
-| T-I4 | PASSOU | o I4 publicou `ods.i4.sign` durante o vídeo |
-| T-A6I | PASSOU | o A6 recebeu os sinais (`I4 -> A6` no log) |
+| T-I4 | PASSOU (AVISO no modo calibrado sem reconhecimento) | o I4 publicou `ods.i4.sign` durante o vídeo; no modo calibrado, sinal fechado e rejeitado pelo DTW não é publicado |
+| T-A6I | PASSOU (AVISO se o I4 não reconheceu nada) | o A6 recebeu os sinais (`I4 -> A6` no log) |
 | T-A6D | PASSOU | o A6 não descartou nenhuma mensagem |
 | T-QW | PASSOU ou AVISO | frase em português pela API Qwen3 (precisa de internet na placa) |
 | T-A6V | PASSOU | a tela do A6 serve o vídeo `A6_VIDEO_PATH` |
 | T-A6P | AVISO com o P4 simulado | a tela sincronizada pela sessão do P4 real (o simulado não publica `ods.session.started`) |
 
-Esperado com o S6 `d06db83`, o A6 `534db9c` e o P4 simulado: **PASSOU 13, FALHOU 0, AVISO 3** (T-A6M, T-A6T, T-A6P;
-T-QW pode ser um 4º AVISO sem internet).
+Esperado com o A6 `9b6f0fa`, o S6 `1f71c26`, o I4 `4252c0a` (calibrado) e o P4 simulado: **PASSOU 15, FALHOU 0,
+AVISO 1** (T-A6P). Se a pessoa do `INV2.mp4` não estiver entre as calibradas: **12/0/4** (T-I4, T-A6I, T-QW, T-A6P).
+T-QW também fica AVISO sem internet.
 
-O texto dos sinais não é conferido: a INV-2 diz que o modelo geral acerta pouco ao vivo.
+O texto dos sinais não é conferido (o calibrado reconhece só as pessoas calibradas; o geral acerta pouco ao vivo).
 
 ## Trajetórias do S6 pelo Kafka (S6 `d06db83`, 04/12/2026; ainda não rodado na placa)
 

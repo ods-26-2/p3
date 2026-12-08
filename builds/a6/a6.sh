@@ -12,9 +12,10 @@
 #   ./a6.sh video [NOME|CAMINHO …]   sem argumento: os vídeos copiados para o A6 (volume a6-videos, /videos) e o
 #                                  que a tela toca; com argumento: copia um vídeo da pasta A6_VIDEOS_DIR (nome) ou
 #                                  de qualquer caminho da placa para /videos (A6_VIDEO_PATH escolhe o da tela)
-#   ./a6.sh trajetoria [ID]  lê do Kafka (ods.s6.synthesis.trajectory) a trajetória que o S6 publicou e a
-#                                  copia para o A6 (pasta temporária -> docker cp A6_CONTAINER:/app/avatar/
-#                                  entry/<ID>.json); sem ID, a última
+#   ./a6.sh trajetoria [ID]  confere se o A6 gravou a trajetória que o S6 publicou em
+#                                  ods.s6.synthesis.trajectory (/app/avatar/entry/traj_<ID>.json; o A6
+#                                  9b6f0fa assina o tópico); se faltar, a copia do Kafka com docker cp; sem
+#                                  ID, a última
 #   ./a6.sh traduzir "TEXTO" pede ao A6 a tradução português -> Libras (o A6 manda o comando ao S6)
 #   ./a6.sh testar           teste da cadeia (S6 real pelo Kafka, vídeo pelo I4 até o A6, contrato com o
 #                                  validador da INV-2) → resultados/aceite-a6-*.txt
@@ -71,12 +72,24 @@ fonte_da_base() {
   ( cd "$BASE_DIR" && set -a && source "./$BASE.env" \
       && { [[ ! -f "$BASE.local.env" ]] || source "./$BASE.local.env"; } && echo "${I4_FONTE:-sim}" )
 }
+# Modo do I4 na inf_i4 (I4_MODO: calibrado = DTW com as pessoas calibradas, só publica o reconhecido; geral)
+modo_da_base() {
+  ( cd "$BASE_DIR" && set -a && source "./$BASE.env" \
+      && { [[ ! -f "$BASE.local.env" ]] || source "./$BASE.local.env"; } \
+      && echo "${I4_MODO:-calibrado} ${I4_USUARIOS:-hugo,lucas,giulia}" )
+}
 p4_da_base() { "$BASE_DIR/$BASE.sh" p4 "$@"; }
 
 subir_base() {
   checar_broker_base
-  if base_de_pe; then ok "$BASE (I4 + P4 simulado) de pé"; return 0; fi
-  etapa "Subindo a base $BASE (I4 ao vivo + P4 simulado tocando o vídeo)"
+  local img_i4 c
+  img_i4="ods-i4-p3:$(ref_da_base I4_REF)"
+  c=$(container_de "ods-$BASE" i4)
+  if base_de_pe && [[ "$(docker inspect -f '{{.Config.Image}}' "$c" 2>/dev/null)" == "$img_i4" ]]; then
+    ok "$BASE (I4 + P4 simulado) de pé"; return 0
+  fi
+  base_de_pe && etapa "A $BASE roda outro commit do I4 (esperado ${img_i4:0:17}…): atualizando a base"
+  base_de_pe || etapa "Subindo a base $BASE (I4 ao vivo + P4 simulado tocando o vídeo)"
   "$BASE_DIR/$BASE.sh" subir || erro "a $BASE não subiu: o A6 ficaria sem o I4 (veja $BASE_DIR/$BASE.sh status)"
 }
 
@@ -87,6 +100,16 @@ checar_entradas() {
 }
 
 # ---------------------------------------------------------------- subida
+
+# Antes de construir (lib.sh, 08/12/2026): commit novo que não muda nada do que entra na imagem (Dockerfile,
+# requirements e o que ele copia, conferido no dockerfile.python da INV-2 e no Dockerfile da APL-2) só
+# ganha a tag nova na imagem que já existe, sem build. Ex.: o S6 1f71c26 só acrescentou calibragem/.
+antes_de_construir() {
+  reaproveitar_imagem ods-s6 "$SRC_DIR/s6" "$S6_REF" dockerfile.python requirements-s6.txt .dockerignore \
+    ods_bus feature_extraction schema synthesis s6_pipeline.py bus_service.py lexicon_parquet
+  reaproveitar_imagem ods-a6 "$SRC_DIR/a6" "$A6_REF" Dockerfile .dockerignore lexicon_a6.json \
+    sugestao_correcao_pipeline.py kafka_integration.py mock_s6_e_i4.py servidor_a6.py avatar dataset_maos/keypoints
+}
 
 esperar_log() {   # esperar_log <serviço> <regex> <segundos>
   local c limite=$((SECONDS + $3))
@@ -107,6 +130,14 @@ esperar_http() {   # esperar_http <url> <segundos>
 }
 
 estado_a6() { curl -s -m 5 "$URL_A6/api/state" 2>/dev/null; }
+
+# trajectory_id da última trajetória do S6 que a tela do A6 mostra (A6 9b6f0fa, /api/state); "-" se nenhuma
+trajetoria_da_tela() {
+  estado_a6 | python3 -c 'import json,sys
+try: t = json.load(sys.stdin).get("latest_s6_trajectory") or {}
+except Exception: t = {}
+print(t.get("trajectory_id") or "-")' 2>/dev/null || echo -
+}
 
 # Sinais carregados no léxico do A6 (/api/state). O "kafka_connected" de lá NÃO prova a conexão: o A6 o põe
 # em true ao criar o consumidor, mesmo com o broker fora (visto no notebook em 03/12/2026). A prova é o grupo
@@ -138,7 +169,8 @@ pos_subida() {
     echo "  fonte do I4: P4 REAL (./a6.sh p4 iniciar|parar|status); a tela sincroniza pelo ods.session.started dele"
   fi
   echo "  sinais do I4: ./a6.sh tocar · tradução: ./a6.sh traduzir \"texto\" · teste: ./a6.sh testar"
-  echo "  Atenção: a tela do A6 mostra a trajetória do S6 simulado interno dele (defeito do A6, ver o compose)."
+  local modo; modo=$(modo_da_base 2>/dev/null || echo '? ?')
+  echo "  I4 da $BASE: modo ${modo%% *}$([[ "${modo%% *}" == calibrado ]] && echo " (reconhece só ${modo#* }; o que o DTW rejeita não chega ao A6)")"
   return 0
 }
 
@@ -160,8 +192,7 @@ VOL_VIDEOS="${PROJETO}_a6-videos"
 
 # Trajetórias: desde o S6 d06db83 (04/12/2026) o S6 publica cada uma como evento em
 # ods.s6.synthesis.trajectory (payload: trajectory_id, fps, frame_count, coordinates, frames) e a resposta
-# traz o trajectory_id; não há mais arquivo no S6. O A6 534db9c ainda procura um arquivo pelo
-# trajectory_ref e não assina o tópico. Destino no A6 (o mesmo do buscar_trajetoria dele):
+# traz o trajectory_id. O A6 9b6f0fa assina o tópico e grava cada uma em <pasta>/traj_<trajectory_id>.json:
 TRAJ_A6=/app/avatar/entry
 TOPICO_TRAJ=ods.s6.synthesis.trajectory
 # Arquivo em que o A6 registra cada mensagem que recebe do Kafka (kafka_integration.py, save_dir padrão)
@@ -204,8 +235,8 @@ ultimas_trajetorias() {   # ultimas_trajetorias <arquivo> [N]
     --offset "$ini" --max-messages "$(( fim - ini ))" --timeout-ms 20000 >> "$arq" 2>/dev/null || true
 }
 
-# Lê a trajetória do Kafka e a copia para o A6 (docker cp, pelo nome fixo do container). Hoje é só para
-# conferência: a tela do A6 534db9c não a lê (usa a do S6 simulado interno) e ele não assina o tópico.
+# Confere se o A6 gravou a trajetória do Kafka (traj_<id>.json); se faltar, copia o payload do evento para lá
+# (docker cp, pelo nome fixo do container). Desde o A6 9b6f0fa é só conferência.
 trajetoria() {   # trajetoria [TRAJECTORY_ID]
   local tmp info rc=0 tid nq fps ses pub
   rodando "$PROJETO" a6 || erro "o A6 precisa estar de pé: ./a6.sh subir"
@@ -248,11 +279,17 @@ EOF
     esac
   fi
   read -r tid nq fps ses pub <<<"$info"
-  if ! docker cp "$tmp/$tid.json" "$A6_CONTAINER:$TRAJ_A6/$tid.json"; then
-    rm -rf -- "$tmp"; erro "não consegui copiar para $A6_CONTAINER:$TRAJ_A6/$tid.json"
+  if docker exec "$A6_CONTAINER" test -f "$TRAJ_A6/traj_$tid.json" 2>/dev/null; then
+    rm -rf -- "$tmp"
+    ok "trajetória $tid ($nq quadros, $fps fps, sessão $ses, publicada $pub): o A6 já a gravou em $TRAJ_A6/traj_$tid.json"
+    return 0
+  fi
+  if ! docker cp "$tmp/$tid.json" "$A6_CONTAINER:$TRAJ_A6/traj_$tid.json"; then
+    rm -rf -- "$tmp"; erro "não consegui copiar para $A6_CONTAINER:$TRAJ_A6/traj_$tid.json"
   fi
   rm -rf -- "$tmp"
-  ok "trajetória $tid ($nq quadros, $fps fps, sessão $ses, publicada $pub): Kafka → $A6_CONTAINER:$TRAJ_A6/$tid.json"
+  aviso "o A6 não tinha a trajetória $tid (ele assina $TOPICO_TRAJ desde o 9b6f0fa: ./a6.sh log a6)"
+  ok "trajetória $tid ($nq quadros, $fps fps, sessão $ses, publicada $pub): Kafka → $A6_CONTAINER:$TRAJ_A6/traj_$tid.json"
 }
 
 # Quantas vezes <texto> aparece no histórico do que o A6 recebeu pelo Kafka (0 se não houver o arquivo)
@@ -302,7 +339,12 @@ p = cmd.get("payload") or {}
 rp = r.get("s6_reply_payload") or {}
 print("MID", cmd.get("message_id", "-"))
 print("GLOSAS", " ".join(p.get("glosses") or []) or "-")
-print("TELA", rp.get("status", "-"), rp.get("trajectory_id") or rp.get("trajectory_ref") or "-")
+# A6 9b6f0fa (--no-mock): trajectory_ref "kafka://ods.s6.synthesis.trajectory/<id>" quando a trajetória real
+# chegou em até 18 s; "ENVIADO_AO_BARRAMENTO" (texto livre no ref) quando não
+ref = str(rp.get("trajectory_id") or rp.get("trajectory_ref") or "-")
+if ref.startswith("kafka://"):
+    ref = ref.rsplit("/", 1)[-1]
+print("TELA", rp.get("status", "-"), ref if ref and " " not in ref else "-")
 EOF
 }
 
@@ -314,10 +356,10 @@ traduzir() {
   echo "$r" | sed 's/^/  /'
   mid=$(awk '$1 == "MID" { print $2 }' <<<"$r")
   sleep 5
-  echo "Resposta do S6 REAL (log do S6; a tela mostra a do simulado interno):"
+  echo "Resposta do S6 REAL (log do S6):"
   docker logs --since 1m "$(container_de "$PROJETO" s6)" 2>&1 | grep -F "msg_id=$mid" | tail -1 \
     | sed 's/^/  /' | grep . || echo "  nenhuma ainda (./a6.sh log s6; comando $mid)"
-  echo "  A trajetória vai pelo Kafka ($TOPICO_TRAJ); para pô-la no A6: ./a6.sh trajetoria"
+  echo "  A trajetória vai pelo Kafka ($TOPICO_TRAJ) e o A6 a grava; para conferir: ./a6.sh trajetoria"
 }
 
 # ---------------------------------------------------------------- Kafka
@@ -373,11 +415,12 @@ testar() {
   esperar_log s6 'S6 ouvindo' 60 || erro "o S6 não está ouvindo (./a6.sh log s6)"
   esperar_http "$URL_A6/" 60 || erro "o A6 não responde em $URL_A6"
   local fonte; fonte=$(fonte_da_base) || fonte=sim
+  local modo usuarios; read -r modo usuarios <<<"$(modo_da_base 2>/dev/null || echo 'geral -')"
   # Com o P4 real, o I4 só lê depois do "p4 iniciar" (o teste o faz na parte 2)
   if [[ "$fonte" != p4 ]]; then
     docker logs "$ci" 2>&1 | grep 'Aguardando frames' >/dev/null || erro "o I4 da $BASE ainda não lê o P4 simulado ($BASE_DIR/$BASE.sh log)"
   fi
-  ok "A6, S6 e I4 prontos (fonte do I4: $fonte)"
+  ok "A6, S6 e I4 prontos (fonte do I4: $fonte, modo $modo)"
 
   local ts; ts=$(date +%Y%m%d-%H%M%S)
   local rel="resultados/aceite-a6-$ts.txt" pasta="resultados/aceite-a6-$ts"
@@ -419,9 +462,19 @@ testar() {
   read -r _ ta tv tprod _ tn tses terr <<<"$(grep '^TRAJETORIA ' <<<"$saida_c" || echo "TRAJETORIA 0 0 - - - - validador_não_rodou")"
   # O A6 registrou a resposta? (histórico do que ele recebe pelo Kafka; o log dele só mostra
   # "Trajetória: None", porque procura o trajectory_ref, que o S6 d06db83 não manda mais)
-  local h_rpl=0 h_traj=0
+  local h_rpl=0 h_traj=0 arq_traj=0 tela_estado=-
   [[ -n "$mid" && "$mid" != - ]] && h_rpl=$(no_historico_a6 "\"correlation_id\": \"$mid\"")
-  [[ -n "$rref" && "$rref" != - ]] && h_traj=$(no_historico_a6 "\"trajectory_id\": \"$rref\"")
+  if [[ -n "$rref" && "$rref" != - ]]; then
+    h_traj=$(no_historico_a6 "\"trajectory_id\": \"$rref\"")
+    # A6 9b6f0fa: grava a trajetória do Kafka em $TRAJ_A6/traj_<id>.json (até 20 s depois da resposta)
+    limite=$((SECONDS + 20))
+    until docker exec "$A6_CONTAINER" test -f "$TRAJ_A6/traj_$rref.json" 2>/dev/null; do
+      (( SECONDS < limite )) || break
+      sleep 2
+    done
+    docker exec "$A6_CONTAINER" test -f "$TRAJ_A6/traj_$rref.json" 2>/dev/null && arq_traj=1
+    tela_estado=$(trajetoria_da_tela)
+  fi
 
   # ---- 2. vídeo -> I4 -> A6
   local t1 tocou=0 p4_estava=0 sessao_p4="" p4_desc=""
@@ -516,22 +569,36 @@ testar() {
   elif grep 'S6 -> A6: REPLY DE SÍNTESE' "$pasta/a6.log" >/dev/null; then
     registrar T-A6R PASSOU "A6 consumiu a resposta do S6 real" "'S6 -> A6: REPLY DE SÍNTESE' no log do A6 (histórico não lido)"
   else registrar T-A6R FALHOU "A6 consumiu a resposta do S6 real" "nem no histórico nem no log do A6"; fi
-  # A trajetória chega ao A6? O 534db9c não assina $TOPICO_TRAJ: AVISO até a APL-2 atualizar.
-  if (( h_traj > 0 )); then
-    registrar T-A6T PASSOU "A6 recebeu a trajetória do S6 real" "trajectory_id $rref no histórico do A6"
+  # A trajetória chega ao A6? (o 9b6f0fa assina $TOPICO_TRAJ e a grava em $TRAJ_A6/traj_<id>.json)
+  if (( arq_traj )); then
+    registrar T-A6T PASSOU "A6 recebeu a trajetória do S6 real" "$TRAJ_A6/traj_$rref.json no A6$( (( h_traj > 0 )) && echo ' e no histórico')"
   elif [[ -z "$rref" || "$rref" == - ]]; then registrar T-A6T FALHOU "A6 recebeu a trajetória do S6 real" "sem resposta do S6 para conferir"
-  else registrar T-A6T AVISO "A6 recebeu a trajetória do S6 real" "o A6 ${A6_REF:0:7} não assina $TOPICO_TRAJ (S6 d06db83; espera a atualização da APL-2). Para pô-la no A6: ./a6.sh trajetoria $rref"; fi
+  elif (( h_traj > 0 )); then registrar T-A6T FALHOU "A6 recebeu a trajetória do S6 real" "trajectory_id $rref no histórico, mas sem $TRAJ_A6/traj_$rref.json (./a6.sh log a6)"
+  else registrar T-A6T FALHOU "A6 recebeu a trajetória do S6 real" "nem arquivo nem histórico com $rref em 20 s (./a6.sh log a6; ./a6.sh trajetoria $rref)"; fi
+  # A tela: o /api/translate devolve a trajetória real (até 18 s) ou ela aparece depois no /api/state
   if [[ -n "$rref" && "$rref" != - && "$tela_ref" == "$rref" ]]; then
-    registrar T-A6M PASSOU "a tela mostra a trajetória do S6 real" "$tela_ref"
-  else registrar T-A6M AVISO "a tela mostra a trajetória do S6 real" "a tela usou o S6 SIMULADO do A6 (${tela_ref:-?}); real: ${rref:-?} (defeito do A6)"; fi
+    registrar T-A6M PASSOU "a tela mostra a trajetória do S6 real" "/api/translate devolveu $tela_ref"
+  elif [[ -n "$rref" && "$rref" != - && "$tela_estado" == "$rref" ]]; then
+    registrar T-A6M PASSOU "a tela mostra a trajetória do S6 real" "$rref no /api/state (o /api/translate respondeu antes dela: ${tela_ref:-?})"
+  elif [[ "$tela_ref" == traj_* || "$tela_ref" == sim-* ]]; then
+    registrar T-A6M FALHOU "a tela mostra a trajetória do S6 real" "a tela usou o S6 SIMULADO do A6 (${tela_ref}); real: ${rref:-?} (rodando sem --no-mock?)"
+  else registrar T-A6M FALHOU "a tela mostra a trajetória do S6 real" "/api/translate ${tela_ref:-?}, /api/state ${tela_estado:-?}; real: ${rref:-?}"; fi
   if [[ "$fonte" == p4 ]]; then
     if (( tocou )); then registrar T-P4S PASSOU "P4 real tocou o vídeo em laço" "$p4_desc"
     else registrar T-P4S FALHOU "P4 real tocou o vídeo em laço" "sessão '${sessao_p4:-?}', P4 parado antes do fim da janela ($pasta/p4-real.log)"; fi
   elif (( tocou )); then registrar T-P4S PASSOU "P4 simulado tocou o vídeo" "$(grep -m1 '^\[P4-sim\] fim de ' "$pasta/p4-sim.log" | cut -c1-100)"
   else registrar T-P4S FALHOU "P4 simulado tocou o vídeo" "sem 'fim de $A6_TESTE_VIDEO' no log do p4-sim em 15 min"; fi
-  if (( d_sinal > 0 )); then registrar T-I4 PASSOU "I4 publicou sinais do vídeo" "$d_sinal ods.i4.sign, $d_marc ods.i4.facial_marker"
+  # Modo calibrado do I4: sinal fechado e rejeitado pelo DTW não vai ao Kafka (pessoa não calibrada no vídeo?)
+  local fech_i4 nao_rec
+  fech_i4=$(grep -cE '^\[FIM sinal|^>> sinal de' "$pasta/i4.log" || true)
+  nao_rec=$(grep -cE '^ +NAO RECONHECIDO' "$pasta/i4.log" || true)
+  if (( d_sinal > 0 )); then registrar T-I4 PASSOU "I4 publicou sinais do vídeo" "$d_sinal ods.i4.sign, $d_marc ods.i4.facial_marker (modo $modo)"
+  elif [[ "$modo" == calibrado ]] && (( fech_i4 > 0 )); then
+    registrar T-I4 AVISO "I4 publicou sinais do vídeo" "modo calibrado: $fech_i4 sinal(is) fechado(s), $nao_rec NÃO RECONHECIDO(s) pelo DTW, nenhum publicado (a pessoa do vídeo está entre $usuarios?)"
   else registrar T-I4 FALHOU "I4 publicou sinais do vídeo" "nenhum ods.i4.sign novo ($BASE_DIR/$BASE.sh sinais)"; fi
   if (( no_a6 > 0 )); then registrar T-A6I PASSOU "A6 recebeu os sinais do I4" "$no_a6 sinal(is) no log do A6"
+  elif (( d_sinal == 0 )) && [[ "$modo" == calibrado ]] && (( fech_i4 > 0 )); then
+    registrar T-A6I AVISO "A6 recebeu os sinais do I4" "nada a receber: o I4 não reconheceu sinal no vídeo (T-I4)"
   elif (( d_sinal > 0 && qwen_t1 == 0 )); then
     registrar T-A6I FALHOU "A6 recebeu os sinais do I4" "nenhum 'I4 -> A6' em ${A6_TESTE_A6I_S:-180}s ($d_sinal publicados) e nenhuma linha [QWEN3] (./a6.sh log a6)"
   else registrar T-A6I FALHOU "A6 recebeu os sinais do I4" "nenhum 'I4 -> A6' no log do A6 ($d_sinal publicados; $qwen_t1 linha(s) [QWEN3])"; fi
@@ -556,7 +623,7 @@ testar() {
   done
   {
     echo "Teste de aceitação da build a6 — $(date '+%Y-%m-%d %H:%M:%S') — $(uname -n)"
-    echo "Kafka: $KAFKA_BROKER · A6 ${A6_REF:0:7}, S6 ${S6_REF:0:7}, I4 $(cd "$BASE_DIR" && sed -n 's/^I4_REF=\(.......\).*/\1/p' "$BASE.env") ($BASE) · texto \"$A6_TESTE_TEXTO\" · vídeo $A6_TESTE_VIDEO, fonte do I4 $fonte${p4_desc:+ ($p4_desc)} · tela $A6_VIDEO_PATH · desde $t0"
+    echo "Kafka: $KAFKA_BROKER · A6 ${A6_REF:0:7}, S6 ${S6_REF:0:7}, I4 $(cd "$BASE_DIR" && sed -n 's/^I4_REF=\(.......\).*/\1/p' "$BASE.env") ($BASE, modo $modo) · texto \"$A6_TESTE_TEXTO\" · vídeo $A6_TESTE_VIDEO, fonte do I4 $fonte${p4_desc:+ ($p4_desc)} · tela $A6_VIDEO_PATH · desde $t0"
     echo "Memória disponível: $ram_antes MB → $ram_depois MB"
     echo
     for linha in "${RES[@]}"; do
@@ -564,7 +631,7 @@ testar() {
       printf '%-6s %-7s %-46s %s\n' "$id" "$r" "$oque" "$det"
     done
     echo
-    echo "Sinais que o A6 recebeu do I4 (o texto depende do modelo geral do I4, que acerta pouco ao vivo):"
+    echo "Sinais que o A6 recebeu do I4 (modo $modo do I4; o calibrado só reconhece $usuarios, o geral acerta pouco ao vivo):"
     grep -E "Glosa recebida|FIM DE FRASE|Sinais recebidos na ordem" "$pasta/a6.log" | head -20 | sed 's/^.*a6\.libras\.kafka: */  /'
     grep -A1 '^\[QWEN3\] Frase em português' "$pasta/a6.log" | grep -v '^\[QWEN3\]\|^--' | head -5 | sed 's/^/  frase: /'
     echo

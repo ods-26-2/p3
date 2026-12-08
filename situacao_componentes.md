@@ -38,8 +38,8 @@ Fonte: `docker ps -a`, `docker image ls` e `df -h` trazidos pelo usuário em 04/
 | `inf_a1` | I8 `02f41dc` real (`i8-serve`, CPU) | **sim** | **7/0/0** (03/12 23:39): 467 eventos válidos no validador do A1; latência I1 → I8 p50 65 s (fila) | **A1**, só com sessão do I1 pedida |
 | `inf_a8` | I7 `9e24056` contínuo (GPU), `cam0.mp4` em laço | **sim** (há 2 dias) | 5/0/0 (02/12) | **A8** sozinho |
 | `inf_a2` | I6 `89143c9` contínuo (QR do A2, `cam0`) | **sim** (há 2 dias) | 5/0/0 (02/12) | **A2** sozinho |
-| `inf_i4` | I4 `d003f95` + P4 simulado, **Kafka da placa** | **sim** | dentro do `a6` (03/12) | base do A6 |
-| `a6` | A6 **`534db9c`** (04/12; antes `bc08735`, `f9bd2d8`) + S6 **`d06db83`** (04/12; trajetória pelo Kafka; antes `6cac9d6`), **Kafka da placa** | **sim** | **11/0/1** com o `f9bd2d8` (03/12; AVISO = tela com o S6 simulado); `534db9c` a rodar | **A6**, inteiro na placa |
+| `inf_i4` | I4 **`4252c0a`** (08/12; **modo calibrado**, `hugo,lucas,giulia`; antes `d003f95`, modelo geral) + P4 simulado, **Kafka da placa**; imagem base + código | **sim** | dentro do `a6` (03/12, com o `d003f95`); `4252c0a` a rodar | base do A6 |
+| `a6` | A6 **`9b6f0fa`** (08/12; assina a trajetória, tela sem o S6 simulado; antes `534db9c`, `bc08735`, `f9bd2d8`) + S6 **`1f71c26`** (05/12; imagem = `d06db83`; antes `6cac9d6`), **Kafka da placa** | **sim** | **11/0/1** com o `f9bd2d8` (03/12; AVISO = tela com o S6 simulado); `9b6f0fa` a rodar (esperado 15/0/1) | **A6**, inteiro na placa |
 | `inf_i5` | I5 `aabe73b` + P5 simulado | **não** (parada de propósito) | 7/0/0 (02/12), texto com repetição (FP16) | ninguém |
 | `inf` | I9 `249ac83` | **não**: container removido em 04/12 (o I9 roda na nuvem desde 02/12); imagem mantida | 8/0/2 (02/12) | — |
 

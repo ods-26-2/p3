@@ -1,11 +1,11 @@
 # Progresso — builds ODS (P3)
 
 ## Estado atual
-- Aplicação em foco: (05/12) A7 da nuvem: na placa só a inf_i5; Whisper em precisão mista (pedido do usuário)
-- Fase: (05/12) inf_i5 de pé na placa (encoder misto + decoder FP16); precisão mista PARADA (decoder sem memória); swap temporário para tentar depois (usuário)
-- Último resultado: (02/12 noite) reanálise I5 3ecb7fa + P5 ba277fd: compatíveis (simulação, 0 saltos); pytest I5 36/37; defeito resource_tracker (I5 apaga o segmento do P5 ao sair, vale p/ p5_sim); reamostragem bloco a bloco com ruído nas emendas. Nada alterado nas builds. (01/12 noite) I7 7cd86d2 só docs → sem rebuild; I4 29ddb21 não pronto (abrir_fonte inexistente, sem calibrações). Antes: inf 8/0/2, inf_a8 5/0/0 (I7 9e24056), inf_a2 5/0/0, inf_a1 3/0/0; tudo running, 0 reinícios; evidências versionadas; situacao_componentes.md, journal e CLAUDE.md atualizados (sem commit)
-- Próximo passo: (05/12) usuário testa a cadeia do A7 (passo a passo entregue); depois: swap temporário + engines --parar-ods --mista (decoder). Commit das notas de 05/12 tarde pendente
-- Bloqueios / perguntas abertas ao usuário: disco 12 GB livres desde a limpeza de 01/12 (era 4,2 GB); clone da placa na branch "provas" (commit local 11fb3b2) — decidir; commit da inf_i5 — decidir; chave AES do A2 da nuvem = a de teste (02/12, web-app fixo); quem publica ods.p5.audio_chunk; P5 sem serviço (relido 01/12): simulado na inf_i5, recado à SIS-2 pendente; i6.image_analysis não é da placa (02/12); builds/a2 com alterações antigas sem commit
+- Aplicação em foco: (08/12) A6: cadeia atualizada (A6 9b6f0fa, S6 1f71c26, I4 4252c0a calibrado) + subida mais rápida
+- Fase: script (só notebook); falta a placa
+- Último resultado: (08/12) bash -n, YAML/interpolação, kafka-topicos com fakes, reaproveitar_imagem com docker falso + clone real do S6, preparar-codigo (pulo/commit novo/arquivo apagado), ods.i4.sign do calibrado válido no validate_message da INV-2. Sem docker compose nem shellcheck no notebook. (05/12) inf_i5: decoder misto compilado; falta o testar (T-I5Q)
+- Próximo passo: na placa (/opt/ods/p3-main): git fetch && git checkout --detach origin/main; cd builds/a6 && ./a6.sh subir (sobe/atualiza a inf_i4 se ela faltar ou rodar outro commit do I4); ./a6.sh testar (esperado 15/0/1 ou 12/0/4); docker builder prune -af; sudo fstrim -v /; remover ods-i4-p3:d003f95 e ods-a6:534db9c depois de validar. inf_i5: ./inf_i5.sh testar
+- Bloqueios / perguntas abertas ao usuário: a pessoa do INV2.mp4 está calibrada (hugo/lucas/giulia)? Se não, T-I4/T-A6I ficam AVISO (ou I4_MODO=geral); commit das mudanças de 08/12 e da inf_i5 — decidir; s6.git/ solto na raiz do repo (não é do P3?) — conferir; clone da placa na branch "provas" (11fb3b2)
 - Continuidade: journal.md (raiz) = retrato do projeto, atualizar a cada pedido; situacao_componentes.md (raiz) = estado por componente da inf.
 
 ## Registro
@@ -580,3 +580,17 @@
 - Correção: inf_i5.sh engines sempre faz sync + drop_caches antes de compilar (e mostra free -m); compilar_baixa_memoria.py: soltar_cache() (fsync + posix_fadvise DONTNEED) no ONNX do pacote e na cópia antes do parser, no ONNX lido depois do parser, apaga o .fixado logo depois do parser; memoria_mb() no log (início, depois do parser, antes do build).
 - Notebook: pyflakes ok; bash -n ok; soltar_cache num arquivo de 300 MB em disco real: cache −300 MB, livre +300 MB (em tmpfs não tem efeito); teste de marcação ok.
 - Próximo: commit/push; placa: ./inf_i5.sh engines --parar-ods --mista (sem --swap; tela e VS Code desligados); ver no log "memória antes do build".
+
+### 2026-12-05 20:45 (placa) — DECODER MISTO COMPILADO
+- Log engines-20261205-204059 (evidências): depois do drop_caches: free 6515 MB, cache 383 MB. Dentro do container, "memória no início": livre 2952, disponível 5727, cache 3042 (a conferência sha256 dos ONNX releu ~1,5 GB); depois do parser: livre 2000, disponível 4335, cache 2601; build passou.
+- 166 s; fp16.engine 372 MB; teste do P2 com entrada zerada ok; pasta trocada. p3-precisao.json: encoder e decoder "mista".
+- jfk.wav: texto certo, conf 0,9119, 804 ms, GPU 830 MB (FP16 de 02/12: 0,903, 929 ms, 1,2 GB). ONNX apagados de /modelos. Pastas: encoder 506 MB, decoder 959 MB.
+- Não dá para separar drop_caches × fadvise. Próximo: ./inf_i5.sh testar (T-I5Q: palavras do audio4).
+
+### 2026-12-08 19:40 — pedido: atualizar a cadeia do A6 (repos novos) + velocidade da subida
+- Conferido (clones no scratchpad): A6 main 9b6f0fa (08/12; servidor_a6/kafka_integration: assina ods.s6.synthesis.trajectory, grava avatar/entry/traj_<id>.json, com --no-mock a tela espera a trajetória real até 18 s e não usa mais o mock; léxico 94 sinais, versão lexicon-a6-1.3; cria o tópico de trajetória com 10 MB); S6 main 1f71c26 (05/12; só parquets em calibragem/, fora da imagem: código igual ao d06db83); I4 main 4252c0a (05/12; calibração hugo/giulia, ao_vivo_calibrado_shm = modo CALIBRADO lendo o P4, cache do reconhecedor commitado rec_786f175b… = usuários hugo,lucas,giulia; o compose da equipe usa joao,maria,lucas = só lucas existe, sem cache; requirements e dockerfile iguais).
+- Riscos: modo calibrado não publica sinal NÃO reconhecido (o geral publicava DESCONHECIDO) → T-I4 pode ficar sem sinal se o INV2.mp4 não for de pessoa calibrada; calibrado não publica facial_marker.
+- Plano: refs novas; I4_MODO calibrado|geral (padrão calibrado, usuários hugo,lucas,giulia); imagem do I4 em base+código (como o I6); reaproveitar imagem quando o commit novo não muda o que entra nela (S6); kafka-topicos com uma listagem só; preparar-codigo sem fsck quando o clone já está no commit; testes T-A6T/T-A6M para o A6 novo.
+- 20:30 — Feito: a6.env (A6 9b6f0fa, S6 1f71c26), a6 compose (kafka-topicos 2 JVMs, A6_VIDEO_DIR), a6.sh (antes_de_construir com reaproveitar_imagem S6/A6; T-A6T arquivo traj_<id>.json; T-A6M translate ou /api/state; T-I4/T-A6I AVISO no calibrado; trajetoria só confere); inf_i4.env (I4 4252c0a, I4_MODO, I4_USUARIOS, I4_BASE_VERSAO, blobs); inf_i4 compose (i4-base + i4, comando por modo, volume i4-cache, kafka-topicos); inf_i4.sh (ETAPAS base+i4, aviso de blobs, padrões de log dos dois modos, AVISO calibrado); comum/lib.sh (antes_de_construir, reaproveitar_imagem); comum/preparar-codigo.sh (pulo quando já no commit). Docs: GUIA-BUILD-A6, GUIA-RAPIDO a6, GUIA-BUILD-INF-I4 §0, CLAUDE.md §5, situacao_componentes, builds/README, journal.
+- Validação: só notebook (ver Estado atual). Próximo: placa.
+- 20:45 — a6.sh subir_base: também sobe a inf_i4 quando o i4 de pé roda imagem diferente de ods-i4-p3:<I4_REF> (antes só se a base estivesse parada).

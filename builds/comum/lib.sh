@@ -208,6 +208,27 @@ construir() {
   ok "todas as imagens da build existem"
 }
 
+# reaproveitar_imagem <imagem> <clone> <commit novo> <caminho>…  (08/12/2026)
+# Se falta <imagem>:<commit novo> e já existe <imagem>:<outro commit> cujo código tem os MESMOS <caminhos>
+# (tudo o que o Dockerfile copia, mais o próprio Dockerfile e os requirements), só põe a tag nova na imagem
+# que já existe: segundos, sem build, sem disco a mais. Ex.: o S6 1f71c26 só acrescentou arquivos fora da
+# imagem. Só serve a imagens cujo build depende apenas do clone (sem base nem build-arg que mude).
+reaproveitar_imagem() {
+  local img=$1 clone=$2 novo=$3 tag; shift 3
+  docker image inspect "$img:$novo" >/dev/null 2>&1 && return 0
+  [[ -d "$clone/.git" ]] || return 0
+  while read -r tag; do
+    [[ "$tag" =~ ^[0-9a-f]{40}$ && "$tag" != "$novo" ]] || continue
+    git --no-optional-locks -C "$clone" cat-file -e "$tag^{commit}" 2>/dev/null || continue
+    if git --no-optional-locks -C "$clone" diff --quiet "$tag" "$novo" -- "$@"; then
+      docker tag "$img:$tag" "$img:$novo" || return 0
+      ok "imagem $img:${novo:0:7} = $img:${tag:0:7} (nada do que entra na imagem mudou: sem build)"
+      return 0
+    fi
+  done < <(docker images "$img" --format '{{.Tag}}')
+  return 0
+}
+
 eh_oneshot() { local o; for o in "${ONESHOT[@]}"; do [[ "$o" == "$1" ]] && return 0; done; return 1; }
 
 esperar_servicos() {
@@ -250,6 +271,8 @@ subir() {
   ./preparar-codigo.sh
 
   carregar_perfis
+  # Gancho opcional da aplicação (ex.: reaproveitar_imagem); não roda com --reconstruir
+  if [[ "$reconstruir" == 0 ]] && declare -F antes_de_construir >/dev/null; then antes_de_construir; fi
   construir "$reconstruir"
 
   etapa "Subindo"

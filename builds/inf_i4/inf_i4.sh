@@ -2,9 +2,10 @@
 # inf_i4.sh — build "inf_i4": I4 (Libras ao vivo) lendo um vídeo pelo P4 simulado, Kafka da placa, base da builds/a6 (P3 / SIS-1).
 #
 #   ./inf_i4.sh              o mesmo que ./inf_i4.sh subir
-#   ./inf_i4.sh subir        confere a placa e o vídeo, baixa o código, constrói a imagem (pyarrow fixado
-#                                  pelas restrições do pip) e sobe o p4-sim e o i4
-#   ./inf_i4.sh subir --reconstruir   reconstrói a imagem
+#   ./inf_i4.sh subir        confere a placa e o vídeo, baixa o código, constrói o que falta (a base
+#                                  ods-i4-base, com o pyarrow fixado, só na 1ª vez; depois só o código do
+#                                  commit, em segundos) e sobe o p4-sim e o i4 (I4_MODO calibrado|geral)
+#   ./inf_i4.sh subir --reconstruir   reconstrói a base e a imagem do commit
 #   ./inf_i4.sh p4 iniciar [VIDEO]   com I4_FONTE=p4: liga o P4 REAL da SIS-2 (p4_demo.sh kafka, sudo -u
 #                                  P4_USUARIO) com o vídeo EM LAÇO, numa sessão só, e reinicia o i4 para
 #                                  ele ler o socket novo (o I4 não reconecta sozinho)
@@ -31,7 +32,8 @@
 # Variáveis opcionais: MIN_LIVRE_GB (padrão 4), ESPERA_S (padrão 300)
 APP=inf_i4
 SEGREDOS=()
-ETAPAS=("i4")
+# Base (apt + torch + pip, uma vez) e o código do commit sobre ela (08/12/2026)
+ETAPAS=("i4-base" "i4")
 ONESHOT=(kafka-topicos)
 
 # shellcheck source=../comum/lib.sh
@@ -49,6 +51,23 @@ case "${I4_FONTE:-sim}" in
   *)   erro "I4_FONTE deve ser sim ou p4 (está '$I4_FONTE'; veja o inf_i4.env e o inf_i4.local.env)" ;;
 esac
 eh_p4() { [[ "$I4_FONTE" == p4 ]]; }
+
+# ---------------------------------------------------------------- modo do I4 (calibrado | geral), 08/12/2026
+case "${I4_MODO:-calibrado}" in
+  calibrado|geral) I4_MODO=${I4_MODO:-calibrado} ;;
+  *) erro "I4_MODO deve ser calibrado ou geral (está '$I4_MODO'; veja o inf_i4.env e o inf_i4.local.env)" ;;
+esac
+eh_calibrado() { [[ "$I4_MODO" == calibrado ]]; }
+modo_desc() {
+  if eh_calibrado; then echo "modo calibrado (DTW), usuários $I4_USUARIOS"
+  else echo "modo geral, modelo $I4_MODELO, expressões $I4_EXPR_REGRAS, confiança mínima $I4_MIN_CONFIANCA"; fi
+}
+# Linhas do log do I4 nos dois modos. Geral (ao_vivo): "[FIM sinal …", "[SESSÃO] Nova sessão P4". Calibrado
+# (ao_vivo_calibrado_shm): ">> sinal de N quadros (… ms) -> …", depois "   RECONHECIDO: X" (vai ao Kafka) ou
+# "   NAO RECONHECIDO" (não vai), e "[SESSAO] Nova sessao P4" (sem acento).
+FIM_RE='^\[FIM sinal|^>> sinal de'
+SESSAO_RE='^\[SESS(ÃO|AO)\] Nova sess(ão|ao) P4'
+SINAIS_RE='^\[FIM sinal|expressão:|^\[SESS(ÃO|AO)\]|^>> sinal de|^ +(NAO )?RECONHECIDO'
 
 # O container do serviço que está RODANDO; se nenhum roda, o mais novo. Pode haver mais de um container
 # do mesmo serviço (um parado ficou para trás): "docker ps -aq | head -1" pegava às vezes o parado (03/12/2026).
@@ -97,9 +116,28 @@ checar_entradas() {
   checar_kafka_local
   checar_video
   # Só avisa: o clone pode estar noutro commit (o preparar-codigo.sh roda depois desta conferência)
-  [[ -f "$SRC_DIR/i4/models/$I4_MODELO" || ! -d "$SRC_DIR/i4" ]] \
+  eh_calibrado || [[ -f "$SRC_DIR/i4/models/$I4_MODELO" || ! -d "$SRC_DIR/i4" ]] \
     || aviso "o clone do I4 ainda não tem models/$I4_MODELO (o preparar-codigo.sh vai pô-lo no ${I4_REF:0:7})"
   livre_ram_mb >/dev/null
+  return 0
+}
+
+# A base ods-i4-base copia o requirements e o dockerfile.python da INV-2 de um commit: avisa se o I4_REF os
+# mudou (a base ficaria velha). Roda depois do preparar-codigo.sh (o clone já tem o commit).
+antes_de_construir() {
+  local arq var blob esperado mudou=0
+  for arq in requirements-i4.txt:I4_REQS_BLOB dockerfile.python:I4_DOCKERFILE_BLOB; do
+    var=${arq#*:}; arq=${arq%%:*}; esperado=${!var:-}
+    blob=$(git --no-optional-locks -C "$SRC_DIR/i4" rev-parse "$I4_REF:$arq" 2>/dev/null) || continue
+    [[ "$blob" == "$esperado" ]] || { mudou=1; aviso "o $arq da INV-2 mudou no ${I4_REF:0:7} (blob ${blob:0:7}; a base ods-i4-base:$I4_BASE_VERSAO copia ${esperado:0:7})"; }
+  done
+  if (( mudou )); then
+    aviso "copie a mudança no i4-base do docker-compose.yml, suba I4_BASE_VERSAO e acerte os blobs no inf_i4.env"
+  elif docker image inspect "ods-i4-base:$I4_BASE_VERSAO" >/dev/null 2>&1; then
+    ok "base ods-i4-base:$I4_BASE_VERSAO pronta (requirements e Dockerfile da INV-2 iguais): só o código do ${I4_REF:0:7} é construído"
+  else
+    aviso "falta a base ods-i4-base:$I4_BASE_VERSAO: construída agora, uma vez (torch + requirements; demora)"
+  fi
   return 0
 }
 
@@ -119,7 +157,7 @@ esperar_i4() {   # esperar_i4 <segundos> [desde]: "desde" (hora UTC) ignora o lo
 
 pos_subida() {
   etapa "I4 ao vivo"
-  echo "  modelo $I4_MODELO, expressões $I4_EXPR_REGRAS, confiança mínima $I4_MIN_CONFIANCA"
+  echo "  $(modo_desc)"
   if eh_p4; then
     echo "  fonte: P4 REAL da SIS-2 (I4_FONTE=p4), socket $I4_P4_DIR/p4_file_shm da placa"
     echo "  → ods.i4.sign / ods.i4.facial_marker em $KAFKA_BROKER"
@@ -294,7 +332,7 @@ p4_status() {
   else echo "Socket: $P4_SOCKET_HOST ausente"; fi
   local c4; c4=$(container_i4)
   if [[ -n "$c4" ]]; then
-    echo "i4: IPC $(docker inspect -f '{{.HostConfig.IpcMode}}' "$c4") · $(docker logs --tail 300 "$c4" 2>&1 | grep -E '^\[P3\] (I4 ao vivo|esperando)|^Aguardando frames|^\[SESSÃO\]' | tail -1)"
+    echo "i4: IPC $(docker inspect -f '{{.HostConfig.IpcMode}}' "$c4") · $(docker logs --tail 300 "$c4" 2>&1 | grep -E '^\[P3\] (I4 ao vivo|esperando)|^Aguardando frames|^\[SESS(ÃO|AO)\]' | tail -1)"
   fi
   [[ -f "$P4_LOG" ]] && { echo "Fim do log do P4:"; grep -v '^{' "$P4_LOG" | tail -5 | sed 's/^/  /'; }
   return 0
@@ -315,7 +353,7 @@ p4_cmd() {
 sinais() {   # sinais [N]
   local n=${1:-20} c; c=$(container_i4)
   [[ -n "$c" ]] || erro "o I4 desta build não está nesta placa (./inf_i4.sh subir)"
-  docker logs --tail 5000 "$c" 2>&1 | grep -E '^\[FIM sinal|expressão:|\[SESSÃO\]' | tail -"$n"
+  docker logs --tail 5000 "$c" 2>&1 | grep -E "$SINAIS_RE" | tail -"$n"
 }
 
 # ---------------------------------------------------------------- suíte da INV-2 na imagem
@@ -449,8 +487,8 @@ testar_p4() {
   read -r _ sf _ <<<"$(grep '^SESSAO' <<<"$cf" || echo "SESSAO 0 0")"
   local fechados sessoes_i4 inicio_kafka quadros
   # Só os sinais da janela do laço (depois do reinício do i4)
-  fechados=$(grep -c '^\[FIM sinal' "$pasta/i4.log" || true)
-  sessoes_i4=$(grep -c '^\[SESSÃO\] Nova sessão P4' "$pasta/i4.log" || true)
+  fechados=$(grep -cE "$FIM_RE" "$pasta/i4.log" || true)
+  sessoes_i4=$(grep -cE "$SESSAO_RE" "$pasta/i4.log" || true)
   inicio_kafka=0
   [[ -n "$sessao" ]] && inicio_kafka=$(grep -F "$sessao" "$pasta/session.started.jsonl" | grep -c '"producer": *"P4"' || true)
   quadros=$(delta ods.p4.frame)
@@ -466,14 +504,19 @@ testar_p4() {
   else registrar T-P4K FALHOU "ods.session.started do P4 no Kafka" "nenhum com a sessão ${sessao:-?} em $KAFKA_BROKER; ods.p4.frame +$quadros"; fi
   if (( fechados > 0 )); then
     registrar T-I4V PASSOU "I4 fechou sinais com o vídeo em laço" "$fechados sinal(is) em ${I4_TESTE_P4_S}s de laço; $sessoes_i4 sessão(ões) P4 vista(s) pelo I4"
-  else registrar T-I4V FALHOU "I4 fechou sinais com o vídeo em laço" "nenhum '[FIM sinal' em ${I4_TESTE_P4_S}s (sem pausa entre as voltas o sinal pode não fechar; com o simulado fecha pela cauda de pretos)"; fi
+  else registrar T-I4V FALHOU "I4 fechou sinais com o vídeo em laço" "nenhum sinal fechado no log em ${I4_TESTE_P4_S}s (sem pausa entre as voltas o sinal pode não fechar; com o simulado fecha pela cauda de pretos)"; fi
   if (( ${da_sessao:-0} > 0 )); then registrar T-I4 PASSOU "ods.i4.sign da sessão do P4 real" "$da_sessao: $(cut -c1-120 <<<"$lista")"
+  elif eh_calibrado && (( fechados > 0 && ${t:-0} == 0 )); then
+    registrar T-I4 AVISO "ods.i4.sign da sessão do P4 real" "$fechados sinal(is) fechado(s), nenhum RECONHECIDO pelo DTW (modo calibrado: só o reconhecido vai ao Kafka; a pessoa do vídeo está entre $I4_USUARIOS?)"
   elif (( fechados > 0 )); then registrar T-I4 FALHOU "ods.i4.sign da sessão do P4 real" "$fechados sinais fechados no log, nenhum no Kafka com a sessão ${sessao:-?}"
   else registrar T-I4 FALHOU "ods.i4.sign da sessão do P4 real" "nenhum"; fi
-  if (( ${t:-0} == 0 )); then registrar T-C1 FALHOU "contrato ods.i4.sign (validador da INV-2)" "nenhuma mensagem para conferir ($e)"
+  if (( ${t:-0} == 0 )) && eh_calibrado && (( fechados > 0 )); then
+    registrar T-C1 AVISO "contrato ods.i4.sign (validador da INV-2)" "nenhuma mensagem para conferir (nenhum sinal reconhecido)"
+  elif (( ${t:-0} == 0 )); then registrar T-C1 FALHOU "contrato ods.i4.sign (validador da INV-2)" "nenhuma mensagem para conferir ($e)"
   elif (( v == t )); then registrar T-C1 PASSOU "contrato ods.i4.sign (validador da INV-2)" "$v de $t válidas (EV-SINAL); artifact_version $versoes"
   else registrar T-C1 FALHOU "contrato ods.i4.sign (validador da INV-2)" "$v de $t válidas; 1º erro: $e"; fi
-  if (( ${tf:-0} == 0 )); then registrar T-C2 AVISO "contrato ods.i4.facial_marker" "nenhum marcador novo (o NEUTRO não é publicado)"
+  if (( ${tf:-0} == 0 )) && eh_calibrado; then registrar T-C2 AVISO "contrato ods.i4.facial_marker" "modo calibrado: não publica marcadores faciais"
+  elif (( ${tf:-0} == 0 )); then registrar T-C2 AVISO "contrato ods.i4.facial_marker" "nenhum marcador novo (o NEUTRO não é publicado)"
   elif (( vf == tf )); then registrar T-C2 PASSOU "contrato ods.i4.facial_marker" "$vf de $tf válidas ($sf da sessão do teste)"
   else registrar T-C2 FALHOU "contrato ods.i4.facial_marker" "$vf de $tf válidas; 1º erro: $ef"; fi
 
@@ -484,7 +527,7 @@ testar_p4() {
   done
   {
     echo "Teste de aceitação da build inf_i4, FONTE P4 REAL — $(date '+%Y-%m-%d %H:%M:%S') — $(uname -n)"
-    echo "Kafka: $KAFKA_BROKER · I4 ${I4_REF:0:7}, modelo $I4_MODELO · P4 $P4_DIR ($(sed -n 's/^P3_INICIO .* · P4 //p' "$pasta/p4-real.log" | tail -1)) · vídeo $video em laço por ${I4_TESTE_P4_S}s · sessão ${sessao:-?} · desde $t1"
+    echo "Kafka: $KAFKA_BROKER · I4 ${I4_REF:0:7}, $(modo_desc) · P4 $P4_DIR ($(sed -n 's/^P3_INICIO .* · P4 //p' "$pasta/p4-real.log" | tail -1)) · vídeo $video em laço por ${I4_TESTE_P4_S}s · sessão ${sessao:-?} · desde $t1"
     echo "Memória disponível: $ram_antes MB → $ram_depois MB"
     echo
     for linha in "${RES[@]}"; do
@@ -492,8 +535,8 @@ testar_p4() {
       printf '%-6s %-7s %-44s %s\n' "$id" "$r" "$oque" "$det"
     done
     echo
-    echo "Sinais fechados no log do I4 (o texto depende do modelo; a equipe diz que o geral acerta pouco ao vivo):"
-    grep -E '^\[FIM sinal|expressão:' "$pasta/i4.log" | head -20 | sed 's/^/  /'
+    echo "Sinais fechados no log do I4 (o texto depende do modo: o geral acerta pouco ao vivo; o calibrado só reconhece $I4_USUARIOS):"
+    grep -E "$SINAIS_RE" "$pasta/i4.log" | grep -vE "$SESSAO_RE" | head -20 | sed 's/^/  /'
     echo
     echo "Mensagens por tópico, todas as origens (antes → depois):"
     join -a1 -a2 -e 0 -o 0,1.2,2.2 <(somar "$ANTES") <(somar "$DEPOIS") | awk '{ printf "  %-28s %8s → %8s\n", $1, $2, $3 }'
@@ -555,7 +598,7 @@ testar() {
   cf=$(contrato_i4 "$pasta/i4.facial_marker.jsonl" ods.i4.facial_marker "${sessao:--}")
   read -r _ vf tf ef <<<"$(grep '^CONTRATO' <<<"$cf")"
   read -r _ sf _ <<<"$(grep '^SESSAO' <<<"$cf" || echo "SESSAO 0 0")"
-  local fechados; fechados=$(grep -c '^\[FIM sinal' "$pasta/i4.log" || true)
+  local fechados; fechados=$(grep -cE "$FIM_RE" "$pasta/i4.log" || true)
 
   # --- avaliação
   if [[ "$e4" == running && "$es" == running ]] && (( r4_depois == r4_antes && rs_depois == rs_antes )); then
@@ -564,14 +607,19 @@ testar() {
   if (( tocou )); then registrar T-P4S PASSOU "P4 simulado tocou o vídeo" "$(grep -m1 '^\[P4-sim\] fim de ' "$pasta/p4-sim.log" | cut -c1-100)"
   else registrar T-P4S FALHOU "P4 simulado tocou o vídeo" "sem 'fim de' no log do p4-sim em 15 min"; fi
   if (( fechados > 0 )); then registrar T-I4V PASSOU "I4 recebeu o vídeo e fechou sinais" "$fechados sinal(is) fechado(s) no log"
-  else registrar T-I4V FALHOU "I4 recebeu o vídeo e fechou sinais" "nenhum '[FIM sinal' no log do I4 (./inf_i4.sh log)"; fi
+  else registrar T-I4V FALHOU "I4 recebeu o vídeo e fechou sinais" "nenhum sinal fechado no log do I4 (./inf_i4.sh log)"; fi
   if (( ${da_sessao:-0} > 0 )); then registrar T-I4 PASSOU "ods.i4.sign da sessão do teste" "$da_sessao: $(cut -c1-120 <<<"$lista")"
+  elif eh_calibrado && (( fechados > 0 && ${t:-0} == 0 )); then
+    registrar T-I4 AVISO "ods.i4.sign da sessão do teste" "$fechados sinal(is) fechado(s), nenhum RECONHECIDO pelo DTW (modo calibrado: só o reconhecido vai ao Kafka; a pessoa do vídeo está entre $I4_USUARIOS?)"
   elif (( fechados > 0 )); then registrar T-I4 FALHOU "ods.i4.sign da sessão do teste" "$fechados sinais fechados no log, nenhum no Kafka com a sessão ${sessao:-?}"
   else registrar T-I4 FALHOU "ods.i4.sign da sessão do teste" "nenhum"; fi
-  if (( ${t:-0} == 0 )); then registrar T-C1 FALHOU "contrato ods.i4.sign (validador da INV-2)" "nenhuma mensagem para conferir ($e)"
+  if (( ${t:-0} == 0 )) && eh_calibrado && (( fechados > 0 )); then
+    registrar T-C1 AVISO "contrato ods.i4.sign (validador da INV-2)" "nenhuma mensagem para conferir (nenhum sinal reconhecido)"
+  elif (( ${t:-0} == 0 )); then registrar T-C1 FALHOU "contrato ods.i4.sign (validador da INV-2)" "nenhuma mensagem para conferir ($e)"
   elif (( v == t )); then registrar T-C1 PASSOU "contrato ods.i4.sign (validador da INV-2)" "$v de $t válidas (EV-SINAL); artifact_version $versoes"
   else registrar T-C1 FALHOU "contrato ods.i4.sign (validador da INV-2)" "$v de $t válidas; 1º erro: $e"; fi
-  if (( ${tf:-0} == 0 )); then registrar T-C2 AVISO "contrato ods.i4.facial_marker" "nenhum marcador novo (o NEUTRO não é publicado)"
+  if (( ${tf:-0} == 0 )) && eh_calibrado; then registrar T-C2 AVISO "contrato ods.i4.facial_marker" "modo calibrado: não publica marcadores faciais"
+  elif (( ${tf:-0} == 0 )); then registrar T-C2 AVISO "contrato ods.i4.facial_marker" "nenhum marcador novo (o NEUTRO não é publicado)"
   elif (( vf == tf )); then registrar T-C2 PASSOU "contrato ods.i4.facial_marker" "$vf de $tf válidas ($sf da sessão do teste)"
   else registrar T-C2 FALHOU "contrato ods.i4.facial_marker" "$vf de $tf válidas; 1º erro: $ef"; fi
 
@@ -582,7 +630,7 @@ testar() {
   done
   {
     echo "Teste de aceitação da build inf_i4 — $(date '+%Y-%m-%d %H:%M:%S') — $(uname -n)"
-    echo "Kafka: $KAFKA_BROKER · I4 ${I4_REF:0:7}, modelo $I4_MODELO, restrições do pip: $I4_RESTRICOES_PIP · vídeo $video · sessão ${sessao:-?} · desde $t0"
+    echo "Kafka: $KAFKA_BROKER · I4 ${I4_REF:0:7}, $(modo_desc), restrições do pip: $I4_RESTRICOES_PIP · vídeo $video · sessão ${sessao:-?} · desde $t0"
     echo "Memória disponível: $ram_antes MB → $ram_depois MB"
     echo
     for linha in "${RES[@]}"; do
@@ -590,8 +638,8 @@ testar() {
       printf '%-6s %-7s %-44s %s\n' "$id" "$r" "$oque" "$det"
     done
     echo
-    echo "Sinais fechados no log do I4 (o texto depende do modelo; a equipe diz que o geral acerta pouco ao vivo):"
-    grep -E '^\[FIM sinal|expressão:' "$pasta/i4.log" | head -20 | sed 's/^/  /'
+    echo "Sinais fechados no log do I4 (o texto depende do modo: o geral acerta pouco ao vivo; o calibrado só reconhece $I4_USUARIOS):"
+    grep -E "$SINAIS_RE" "$pasta/i4.log" | grep -vE "$SESSAO_RE" | head -20 | sed 's/^/  /'
     echo
     echo "Mensagens por tópico, todas as origens (antes → depois):"
     join -a1 -a2 -e 0 -o 0,1.2,2.2 <(somar "$ANTES") <(somar "$DEPOIS") | awk '{ printf "  %-28s %8s → %8s\n", $1, $2, $3 }'
@@ -609,11 +657,11 @@ status() {
   dc ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'
   echo
   local c4 cs; c4=$(container_i4); cs=$(container_sim)
-  [[ -n "$c4" ]] && echo "I4: $(docker inspect -f '{{.State.Status}}, {{.RestartCount}} reinícios' "$c4") · modelo $I4_MODELO"
+  [[ -n "$c4" ]] && echo "I4: $(docker inspect -f '{{.State.Status}}, {{.RestartCount}} reinícios' "$c4") · $(modo_desc)"
   echo "Fonte do I4: $I4_FONTE$(eh_p4 && echo " · P4 real: $(p4_resumo) (./inf_i4.sh p4 status)")"
   [[ -n "$cs" ]] && echo "P4 simulado: $(docker inspect -f '{{.State.Status}}, {{.RestartCount}} reinícios' "$cs") · $(docker logs --tail 200 "$cs" 2>&1 | grep -E '^\[P4-sim\] (tocando|fim)' | tail -1 || echo 'nada tocado ainda')"
   if [[ -n "$c4" ]]; then
-    echo "Últimos sinais:"; docker logs --tail 3000 "$c4" 2>&1 | grep -E '^\[FIM sinal' | tail -5 | sed 's/^/  /' || echo "  nenhum"
+    echo "Últimos sinais:"; docker logs --tail 3000 "$c4" 2>&1 | grep -E "$FIM_RE|^ +(NAO )?RECONHECIDO" | tail -5 | sed 's/^/  /' || echo "  nenhum"
     docker stats --no-stream --format '  {{.Name}}: {{.MemUsage}} · CPU {{.CPUPerc}}' "$c4" "$cs" 2>/dev/null
   fi
   echo "Memória disponível: $(livre_ram_mb 2>/dev/null) MB"

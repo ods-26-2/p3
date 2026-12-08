@@ -7,7 +7,7 @@ cada pedido** (o mais novo em cima em cada seção).
 - **`CLAUDE.md`:** regras e contexto técnico (Jetson, Kafka, lições, pendências por equipe na §8).
 - **`temp/PROGRESSO.md`:** o diário detalhado, passo a passo (o antigo está em `temp/PROGRESSO-arquivo-*.md`).
 
-Última atualização: **03/12/2026**.
+Última atualização: **08/12/2026**.
 
 ---
 
@@ -45,6 +45,14 @@ cada pedido** (o mais novo em cima em cada seção).
 
 ## 2. Pedidos do usuário (mais recentes primeiro)
 
+- **08/12 — Cadeia do A6 nos commits novos + subida mais rápida (não rodado na placa).** A6 `9b6f0fa` (assina
+  `ods.s6.synthesis.trajectory`, grava `traj_<id>.json`, tela sem o S6 simulado com `--no-mock`; léxico de 94
+  sinais), S6 `1f71c26` (só parquets fora da imagem: tag reaproveitada, sem build), I4 `4252c0a` no **modo
+  calibrado** da INV-2 (`ao_vivo_calibrado_shm`, `hugo,lucas,giulia`, cache versionado; só publica sinal
+  reconhecido, sem `facial_marker`; `I4_MODO=geral` volta ao de antes). Testes: T-A6T/T-A6M esperam PASSOU; T-I4/T-A6I
+  em AVISO se o DTW não reconhecer a pessoa do `INV2.mp4`. Rapidez: imagem do I4 em base + código (`ods-i4-base`),
+  `reaproveitar_imagem` e gancho `antes_de_construir` na `lib.sh`, `preparar-codigo.sh` sem `fsck` quando já está no
+  commit, `kafka-topicos` com uma listagem só. Esperado no `./a6.sh testar`: 15/0/1 (ou 12/0/4).
 - **04/12 — `inf_a2` com o I6 `442b3cd`** (último da `main`, 12:12: só QR/CODE128/EAN13; Dockerfile igual, base vale).
 - **04/12 — Build do I6 lenta: imagem em base + commit (não rodado na placa).** Análise: o pip só baixa wheels
   (arm64/cp311 para os quatro pacotes, ~65 MB); o peso é o `apt` do GStreamer `plugins-bad` no cartão SD, refeito a
@@ -395,6 +403,8 @@ Tabela completa, com solução sugerida: [`situacao_componentes.md`](situacao_co
 
 ## 8. Histórico deste arquivo
 
+- **08/12/2026:** cadeia do A6 atualizada (A6 `9b6f0fa`, S6 `1f71c26`, I4 `4252c0a` calibrado) e subida mais rápida (base do I4, tag reaproveitada, `preparar-codigo` e `kafka-topicos` mais leves). Só notebook.
+- **05/12/2026 (9):** placa: decoder misto COMPILADO depois do esvaziamento do cache (166 s). Encoder e decoder em precisão mista; jfk.wav certo, conf 0,912, GPU 830 MB. Falta o `testar` (T-I5Q).
 - **05/12/2026 (8):** swap de 2 GB não resolveu (decoder misto, mesma falha). Causa provável: só 2 GB livres de fato (3,8 GB em cache de arquivos, que o NvMap não toma). Correção: cache esvaziado sempre antes de compilar e ONNX soltos do cache pelo compilador. Não rodado na placa.
 - **05/12/2026 (7):** pedido: tentar o decoder misto com swap. `./inf_i5.sh engines --swap[=GB]`: swap temporário em disco só durante a compilação, apagado no fim com `fstrim`; tamanho limitado pela regra dos 4 GB livres (com 7 GB livres, 1 GB). Não rodado na placa.
 - **05/12/2026 (6):** `inf_i5` no I5 `1b6ae3e` (só Python: corte de frases repetidas no decodificador e no texto, aliases de "Lexie"); conferido no notebook (pyflakes, corte com textos da placa); falta rodar na placa.

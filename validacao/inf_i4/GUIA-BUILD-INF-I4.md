@@ -5,13 +5,36 @@ de teste é o `INV2.mp4` da pasta da SIS-2 (`/home/sys2/SIS-2/videos`).
 
 > **03/12/2026 (decisão do usuário):** a build passou a ser a **base da `builds/a6`** (cadeia do A6 inteira na placa,
 > guia em [`../a6/GUIA-BUILD-A6.md`](../a6/GUIA-BUILD-A6.md)): **Kafka da placa** (`172.18.4.56:9093`, o da nuvem só
-> por `inf_i4.local.env`) e I4 `d003f95` (o `s6_synthesis/` saiu do repositório e do Dockerfile; o `ao_vivo` e o
+> por `inf_i4.local.env`) e I4 `d003f95` (**desde 08/12: `4252c0a`, modo calibrado; ver a seção 0**) (o `s6_synthesis/` saiu do repositório e do Dockerfile; o `ao_vivo` e o
 > `ods_bus` não mudaram). Onde este guia diz "Kafka da nuvem", leia "Kafka da build". O `./a6.sh` sobe esta build.
 >
 > **Cauda de quadros pretos (03/12/2026):** depois do vídeo, o P4 simulado manda `I4_CAUDA_S` (padrão 3 s) de
 > quadros pretos na mesma sessão. Motivo: o I4 só fecha um sinal ao receber quadro novo, e o `INV2.mp4` (104
 > quadros) acabava com o sinal aberto (placa, 03/12: nenhum `ods.i4.sign`). O sinal fecha por "pessoa perdida"
 > (1,5 s) e termina no último quadro real. `I4_CAUDA_S=0` desliga.
+
+## 0. Atualização de 08/12/2026: I4 `4252c0a`, modo calibrado, imagem em duas partes (não rodada na placa)
+
+- **I4 `4252c0a`** (05/12): calibrações da Giulia e do Hugo, `pipeline/live/ao_vivo_calibrado_shm.py` (o modo
+  CALIBRADO, DTW com exemplos de cada pessoa, lendo o P4 pela memória compartilhada; é o que o perfil `jetson` da
+  INV-2 roda desde o `39ccd93`) e o cache do reconhecedor versionado (`rec_786f175b….npz` = usuários
+  `hugo,lucas,giulia`; partida de ~100 s para ~5 s). `requirements-i4.txt`, `dockerfile.python`, `ao_vivo` e
+  `ods_bus` iguais ao `d003f95`.
+- **`I4_MODO=calibrado`** (padrão) roda `ao_vivo_calibrado_shm --usuarios $I4_USUARIOS --publish --socket …`.
+  Diferenças do modo geral: publica **só o sinal reconhecido** (o rejeitado pelo DTW vai só ao log como
+  `NAO RECONHECIDO`), **não publica `ods.i4.facial_marker`**, e reconhece só as pessoas calibradas. O compose da
+  equipe passa `joao,maria,lucas`, mas só o `lucas` existe; a build usa `hugo,lucas,giulia`, que tem o cache.
+  Volume `i4-cache` em `pipeline/libre_se/cache` guarda um recálculo. `I4_MODO=geral` (no `inf_i4.local.env`)
+  volta ao `ao_vivo` com o modelo treinado. Conferido no notebook: o `ods.i4.sign` montado como o calibrado monta
+  (`keypoint_frames` vazios, `publish_keypoints=False`) passa no `validate_message` EV-SINAL da INV-2, e a assinatura
+  do cache com os três usuários é a do arquivo versionado.
+- **Testes:** `T-I4V` conta os sinais fechados dos dois modos (`[FIM sinal` e `>> sinal de`); no calibrado, sinal
+  fechado sem reconhecimento deixa **T-I4 e T-C1 em AVISO** (antes FALHOU), e T-C2 é AVISO (sem marcadores).
+- **Imagem em duas partes:** `ods-i4-base:<I4_BASE_VERSAO>` (apt + torch + requirements com as restrições do pip,
+  perfil `base`, construída uma vez) e `ods-i4-p3:<I4_REF>` (`FROM` a base + `pipeline/`, `ods_bus/`, `lexicon/` e o
+  modelo do MediaPipe; segundos). O `inf_i4.sh` avisa se o `requirements-i4.txt` ou o `dockerfile.python` da INV-2
+  mudarem (`I4_REQS_BLOB`, `I4_DOCKERFILE_BLOB`): copie a mudança no `i4-base` e suba `I4_BASE_VERSAO`.
+- **`kafka-topicos`:** uma listagem e `create` só do que falta (cada chamada é uma JVM).
 
 **Estado (02/12/2026): ainda não rodada na Jetson.** No notebook, foram validados:
 - `bash -n`, YAML e interpolação das variáveis, e `pyflakes`;

@@ -13,8 +13,17 @@
 #               próprio I4 (web_shm_publish.py, a mesma ponte que a INV-2 usa no perfil "dev"), mantém o
 #               socket /run/ods/p4_file_shm aberto e toca I4_VIDEO (pasta da SIS-2, só leitura) quando
 #               pedido (./inf_i4.sh tocar), em BGR8 no ritmo do vídeo, uma sessão P4 nova a cada vez.
-#       i4      pipeline.live.ao_vivo da INV-2 (o mesmo comando do perfil "jetson" do compose deles),
-#               lendo o P4 simulado pela memória compartilhada, publicando ods.i4.sign/facial_marker.
+#       i4      I4 ao vivo da INV-2 lendo o P4 pela memória compartilhada. I4_MODO (08/12/2026):
+#               calibrado (padrão) = pipeline.live.ao_vivo_calibrado_shm, o do perfil "jetson" da equipe
+#               desde o 39ccd93 (DTW com os exemplos de I4_USUARIOS; publica só ods.i4.sign reconhecido);
+#               geral = pipeline.live.ao_vivo com o modelo treinado (ods.i4.sign e ods.i4.facial_marker).
+#   - Imagem em duas partes (08/12/2026): i4-base (perfil base) = apt + torch + pip, ods-i4-base:
+#     <I4_BASE_VERSAO>, construída uma vez; i4 = FROM a base + o código do commit (segundos). Antes, como o
+#     P3 roda "docker builder prune -af" depois de cada build, todo commit novo do I4 refazia o torch e o
+#     requirements do zero no cartão SD. Desfazer: o dockerfile_inline antigo (git log deste arquivo).
+#   - Volume i4-cache em pipeline/libre_se/cache: o modo calibrado guarda ali o reconhecedor DTW (~100 s
+#     para calcular); na 1ª montagem o Docker copia o cache versionado da imagem, e um recálculo (outros
+#     usuários, calibração nova) fica para a próxima partida.
 #   - Fonte dos quadros (I4_FONTE no inf_i4.env, desde 04/12/2026): "sim" (padrão) = o p4-sim acima;
 #     "p4" = o P4 REAL da SIS-2, nativo na placa (./inf_i4.sh p4 iniciar: p4_demo.sh kafka com o I4_VIDEO
 #     em laço, socket /tmp/p4_file_shm). Com "p4", o inf_i4.sh exporta I4_IPC=host (a memória do shmsink
@@ -38,7 +47,8 @@
 #     /models (montados): o container dele cai na partida. Desfazer quando a INV-2 corrigir o caminho.
 #
 # Tópicos (no Kafka da build):
-#   i4 (vídeo do p4-sim) -> ods.i4.sign, ods.i4.facial_marker (ods.i4.keypoints não é publicado ao vivo)
+#   i4 (vídeo do p4-sim) -> ods.i4.sign (só os reconhecidos no modo calibrado) e, no modo geral, também
+#                           ods.i4.facial_marker (ods.i4.keypoints não é publicado ao vivo)
 name: ods-inf_i4
 
 x-log: &log
@@ -58,11 +68,17 @@ services:
     entrypoint: ["sh", "-c"]
     command:
       - |
-        # ods.session.started e ods.p4.frame: o P4 real (I4_FONTE=p4) publica os dois no modo kafka
+        # ods.session.started e ods.p4.frame: o P4 real (I4_FONTE=p4) publica os dois no modo kafka.
+        # Uma listagem só e "create" só do que falta: cada chamada é uma JVM nova (segundos na placa), e
+        # quase sempre os tópicos já existem (08/12/2026).
+        b=${KAFKA_BROKER:?defina KAFKA_BROKER}
+        existentes=$$(kafka-topics --bootstrap-server $$b --list) || exit 1
         for t in ods.i4.sign ods.i4.facial_marker ods.i4.keypoints ods.session.started ods.p4.frame; do
-          kafka-topics --bootstrap-server ${KAFKA_BROKER:?defina KAFKA_BROKER} --create --if-not-exists \
+          echo "$$existentes" | grep -qx "$$t" && continue
+          kafka-topics --bootstrap-server $$b --create --if-not-exists \
             --topic $$t --partitions 1 --replication-factor 1 || exit 1
         done
+        echo "tópicos do I4 conferidos em $$b"
 
   # ================================================================ P4 simulado (P3)
   p4-sim:
@@ -95,11 +111,13 @@ services:
       - p4-fila:/fila
 
   # ================================================================ I4 · Libras (INV-2)
-  i4:
-    <<: [*imagem-i4, *log]
+  # Base: o dockerfile.python da INV-2 (blob I4_DOCKERFILE_BLOB) até o pip, com as restrições do P3 (ver
+  # "Contornos"). Construída uma vez (perfil base: não sobe). O inf_i4.sh avisa se o requirements ou o
+  # Dockerfile da INV-2 mudarem: copie a mudança aqui e suba I4_BASE_VERSAO.
+  i4-base:
+    profiles: [base]
     build:
       context: ${SRC_DIR}/i4
-      # dockerfile.python da INV-2 (d003f95, já sem o s6_synthesis/) + restrições do pip (ver "Contornos")
       dockerfile_inline: |
         FROM python:3.11-slim
         ARG REQS
@@ -119,19 +137,31 @@ services:
          && pip install --no-cache-dir -r requirements.txt -c /tmp/restricoes-p3.txt \
          && pip install --no-cache-dir "PyGObject<3.51" -c /tmp/restricoes-p3.txt \
          && python -c "import numpy, pyarrow, mediapipe; print('P3: numpy', numpy.__version__, '· pyarrow', pyarrow.__version__, '· mediapipe', mediapipe.__version__)"
+      args:
+        REQS: requirements-i4.txt
+        RESTRICOES: ${I4_RESTRICOES_PIP:-pyarrow==17.0.0}
+    image: ods-i4-base:${I4_BASE_VERSAO:?defina I4_BASE_VERSAO}
+    restart: "no"
+    command: ["true"]
+
+  i4:
+    <<: [*imagem-i4, *log]
+    build:
+      context: ${SRC_DIR}/i4
+      # O resto do dockerfile.python da INV-2: o código do commit sobre a base
+      dockerfile_inline: |
+        FROM ods-i4-base:${I4_BASE_VERSAO}
+        WORKDIR /app
         COPY pipeline/ pipeline/
         COPY ods_bus/ ods_bus/
         COPY lexicon/ lexicon/
         # baixa o modelo do MediaPipe na build, não na primeira execução
         RUN python -c "from pipeline.feature_extraction.landmark_extractor import ensure_model_downloaded as e; e()"
-      args:
-        REQS: requirements-i4.txt
-        RESTRICOES: ${I4_RESTRICOES_PIP:-pyarrow==17.0.0}
     restart: unless-stopped
     # Simulado: o namespace de IPC do p4-sim. P4 real: o da placa (o inf_i4.sh exporta I4_IPC=host)
     ipc: ${I4_IPC:-service:p4-sim}
     entrypoint: ["sh", "-c"]
-    # O comando do perfil "jetson" da INV-2, com --socket (ver "Contornos") e sem salvar PNGs
+    # O comando do perfil "jetson" da INV-2 (calibrado) ou o de antes (geral), com --socket (ver "Contornos")
     command:
       - |
         # O ao_vivo da INV-2 recusa partir sem o socket e NÃO reconecta se o P4 cair: com o P4 real, o
@@ -142,13 +172,22 @@ services:
           [ $$((n % 60)) -eq 1 ] && echo "[P3] esperando o socket do P4 ($$I4_FONTE): $$I4_SOCKET"
           sleep 1
         done
-        echo "[P3] I4 ao vivo: fonte $$I4_FONTE ($$I4_SOCKET), modelo $$I4_MODELO, expressões $$I4_EXPR_REGRAS, Kafka $$ODS_KAFKA_BOOTSTRAP"
+        if [ "$$I4_MODO" = calibrado ]; then
+          echo "[P3] I4 ao vivo CALIBRADO: fonte $$I4_FONTE ($$I4_SOCKET), usuários $$I4_USUARIOS, Kafka $$ODS_KAFKA_BOOTSTRAP"
+          exec python -u -m pipeline.live.ao_vivo_calibrado_shm --usuarios "$$I4_USUARIOS" --publish \
+            --min-confianca "$$I4_CAL_MIN_CONFIANCA" --socket "$$I4_SOCKET"
+        fi
+        [ "$$I4_MODO" = geral ] || { echo "[P3] I4_MODO deve ser calibrado ou geral (está '$$I4_MODO')"; exit 1; }
+        echo "[P3] I4 ao vivo GERAL: fonte $$I4_FONTE ($$I4_SOCKET), modelo $$I4_MODELO, expressões $$I4_EXPR_REGRAS, Kafka $$ODS_KAFKA_BOOTSTRAP"
         exec python -u -m pipeline.live.ao_vivo --model "/models/$$I4_MODELO" --publish \
           --expr-rules "$$I4_EXPR_REGRAS" --min-confidence "$$I4_MIN_CONFIANCA" \
           --socket "$$I4_SOCKET" --save-frames-dir ""
     environment:
       ODS_KAFKA_BOOTSTRAP: ${KAFKA_BROKER}
       PYTHONUNBUFFERED: "1"
+      I4_MODO: ${I4_MODO:-calibrado}
+      I4_USUARIOS: ${I4_USUARIOS:-hugo,lucas,giulia}
+      I4_CAL_MIN_CONFIANCA: ${I4_CAL_MIN_CONFIANCA:-0}
       I4_MODELO: ${I4_MODELO:-model_versao_final.pt}
       I4_EXPR_REGRAS: ${I4_EXPR_REGRAS:-padrao}
       I4_MIN_CONFIANCA: ${I4_MIN_CONFIANCA:-0.5}
@@ -158,6 +197,8 @@ services:
       I4_ESPERA_SOCKET_S: ${I4_ESPERA_SOCKET_S:-120}
     volumes:
       - ${SRC_DIR}/i4/models:/models:ro
+      # Cache do reconhecedor do modo calibrado (ver o cabeçalho)
+      - i4-cache:/app/pipeline/libre_se/cache
       - p4sock:/run/ods
       # Pasta da placa onde o P4 real cria o socket (I4_P4_DIR, padrão /tmp): só leitura, sem criar a pasta.
       # Montada também com o simulado (não é usada); o connect() num socket funciona com montagem só leitura.
@@ -174,3 +215,4 @@ services:
 volumes:
   p4sock:
   p4-fila:
+  i4-cache:

@@ -109,7 +109,7 @@ argumentos do cenário 1 da equipe, com `P2_BACKEND=trt` e o `tensorrt` no `PYTH
 
 | Build | Sobe por padrão | Sob demanda | Testes | Guia |
 |---|---|---|---|---|
-| `inf_i4/` | `p4-sim` (**P4 simulado pelo P3**, ponte P4R1 da INV-2) + `i4` (`ao_vivo` da INV-2 `d003f95`, modelo geral, CPU) | `./inf_i4.sh tocar [VIDEO]` (padrão `INV2.mp4` da pasta da SIS-2, só leitura) | `./inf_i4.sh repos` (pytest da INV-2 na imagem: prova o pyarrow) · `./inf_i4.sh testar` (sinais da sessão do teste e contrato pelo `ods_bus` da INV-2) | [`validacao/inf_i4/GUIA-BUILD-INF-I4.md`](../validacao/inf_i4/GUIA-BUILD-INF-I4.md) |
+| `inf_i4/` | `p4-sim` (**P4 simulado pelo P3**, ponte P4R1 da INV-2) + `i4` (INV-2 `4252c0a`, `I4_MODO` calibrado (`ao_vivo_calibrado_shm`, padrão) ou geral (`ao_vivo`), CPU; imagem base `ods-i4-base` + código) | `./inf_i4.sh tocar [VIDEO]` (padrão `INV2.mp4` da pasta da SIS-2, só leitura) | `./inf_i4.sh repos` (pytest da INV-2 na imagem: prova o pyarrow) · `./inf_i4.sh testar` (sinais da sessão do teste e contrato pelo `ods_bus` da INV-2) | [`validacao/inf_i4/GUIA-BUILD-INF-I4.md`](../validacao/inf_i4/GUIA-BUILD-INF-I4.md) |
 
 Imagem `ods-i4-p3:<ref>`: o `dockerfile.python` da INV-2 com `pip install -r requirements.txt -c <restrições>` (`pyarrow==17.0.0`), sem editar o
 requirements deles. Desde 03/12/2026: Kafka **da placa**, base da `a6` (saiu de `NUVEM` no `ods.sh`; fora da `inf`). Ainda não rodada na placa.

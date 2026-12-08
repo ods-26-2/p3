@@ -39,6 +39,17 @@ while IFS='=' read -r var ref; do
     echo "  mv $dir $dir.quebrado-$(date +%Y%m%d) && $0 $ENV_ARQ" >&2
     exit 1
   fi
+  # Já no commit (HEAD = ref) e sem arquivo faltando ou alterado (status limpo, conferido acima): nada a
+  # fazer. Pula o checkout e o fsck, que percorre todos os objetos do commit (no i4, ~1.000 arquivos de
+  # calibração; segundos a cada subida no cartão SD). O fsck continua a cada commit novo. (08/12/2026)
+  # diff-index lê a árvore do commit (falha se os objetos faltarem, o caso de 03/12) e diff-files acusa
+  # arquivo apagado na árvore de trabalho; qualquer falha cai no caminho completo abaixo.
+  if [[ "$(git -C "$dir" rev-parse -q --verify HEAD 2>/dev/null)" == "$ref" ]] \
+     && git -C "$dir" diff-index --quiet HEAD -- 2>/dev/null \
+     && git -C "$dir" diff-files --quiet 2>/dev/null; then
+    echo "$repo -> $(git -C "$dir" log -1 --format='%h %cs %s') (já no commit)"
+    continue
+  fi
   # Clone quebrado (03/12/2026: um fetch interrompido por permissão deixou o commit sem as árvores; o
   # checkout não falhou, e o build não achou o Dockerfile): confere os objetos e a árvore de trabalho.
   if ! git -C "$dir" checkout --quiet --detach "$ref" \
