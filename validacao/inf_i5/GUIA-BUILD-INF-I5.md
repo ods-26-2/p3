@@ -247,6 +247,16 @@ sudo fstrim -v /
 - O log mostra memória livre, disponível e em cache no início, depois do parser e antes do build.
 - O swap fica como opção, sem prova de ajuda.
 
+**Placa 05/12 20:41: decoder misto compilado.**
+- Log: `evidencias/engines-20261205-204059-mista-decoder-compilado.log`.
+- Com o cache esvaziado antes, havia 6,5 GB livres.
+- Dentro do container, a conferência de sha256 dos ONNX encheu o cache de novo, até 3 GB. Mesmo assim, o
+  build passou com 2 GB livres e 4,3 GB disponíveis.
+- 166 s de compilação; engine de 372 MB.
+- As duas engines estão em precisão mista.
+- `jfk.wav`: texto certo, confiança 0,912 (o FP16 dava 0,903), 804 ms, 830 MB de GPU (o FP16 usava 1,2 GB).
+- Não dá para separar qual das duas mudanças decidiu: o `drop_caches` ou o `fadvise`.
+
 ## 6. Pendências que esta build encontrou
 
 | Equipe | Pendência |

@@ -1,0 +1,56 @@
+[P3] 2026-12-05 20:40:59 opções: --parar-ods --mista
+               total        used        free      shared  buff/cache   available
+Mem:            7620         721        6515         145         383        6544
+Swap:           3810          71        3738
+NAME       TYPE      SIZE  USED PRIO
+/dev/zram0 partition 635M 12,7M    5
+/dev/zram1 partition 635M 12,5M    5
+/dev/zram2 partition 635M   12M    5
+/dev/zram3 partition 635M 11,2M    5
+/dev/zram4 partition 635M 11,7M    5
+/dev/zram5 partition 635M 11,5M    5
+ Container ods-inf_i5-whisper-engines-run-ea6c6b85f6b9 Creating 
+ Container ods-inf_i5-whisper-engines-run-ea6c6b85f6b9 Created 
+[P3] TensorRT 10.3.0, P2 0.2.0a3
+[P3] whisper-small-encoder-1.0.0: carrega (whisper-small-encoder-1.0.0-fp16)
+TensorRT: Using an engine plan file across different models of devices is not recommended and is likely to affect performance or even cause errors.
+[P3] whisper-small-decoder-1.0.0: carrega (whisper-small-decoder-1.0.0-fp16)
+[P3] whisper-small-decoder-1.0.0 carrega, mas não é de precisão mista: será recompilada (a atual fica até a nova ficar pronta)
+[P3] já baixado (sha256 confere): whisper-small-encoder.onnx
+[P3] já baixado (sha256 confere): whisper-small-decoder.onnx
+[P3] já baixado (sha256 confere): whisper-tokenizer.json
+[P3] já baixado (sha256 confere): whisper-sample-44k.wav
+[P3] preparando os pacotes com o whisper_setup do I5 (sem compilar)
+[P3] pacotes prontos em /modelos/whisper-packages
+[P3] whisper-small-encoder-1.0.0 já pronta
+[P3] memória disponível antes de compilar: 5795 MB
+[P3] compilando whisper-small-decoder-1.0.0 com o compilador de pouca memória do P3 (precisão mista, restrição obey, workspace 256 MB, nível 1)
+INFO: memória no início: livre 2952 MB, disponível 5727 MB, cache 3042 MB
+WARNING: pacote nvidia-jetpack não encontrado; campo 'jetpack' omitido
+INFO: compilando whisper-small-decoder-1.0.0 em FP16
+INFO: fixando os eixos do perfil num ONNX temporário (processo à parte)
+[libprotobuf WARNING google/protobuf/io/coded_stream.cc:604] Reading dangerously large protocol message.  If the message turns out to be larger than 2147483647 bytes, parsing will be halted for security reasons.  To increase the limit (or to disable these warnings), see CodedInputStream::SetTotalBytesLimit() in google/protobuf/io/coded_stream.h.
+[libprotobuf WARNING google/protobuf/io/coded_stream.cc:81] The total number of bytes read was 614860654
+WARNING: TensorRT: ModelImporter.cpp:420: Make sure input input_ids has Int64 binding.
+INFO: memória depois do parser: livre 2000 MB, disponível 4335 MB, cache 2601 MB
+INFO: precisão mista: 283 de 3465 camadas em FP32 (DIV 37, POW 37, REDUCE 74, SOFTMAX 24, SQRT 37, SUB 37, SUM 37), OBEY_PRECISION_CONSTRAINTS
+INFO: compilando .fixado-whisper-small-decoder-logits.onnx em FP16 (workspace 256 MB, otimização nível 1)
+INFO: memória antes do build: livre 2000 MB, disponível 4335 MB, cache 2601 MB
+WARNING: TensorRT: DLA requests all profiles have same min, max, and opt value. All dla layers are falling back to GPU
+INFO: engine fp16.engine gravada (372 MB)
+INFO: testando whisper-small-decoder-1.0.0 em FP16 com entrada zerada
+INFO: pasta anterior substituída: /opt/ods/engines/whisper-small-decoder-1.0.0
+INFO: pasta do engine gravada em /opt/ods/engines/whisper-small-decoder-1.0.0
+INFO: pronto: /opt/ods/engines/whisper-small-decoder-1.0.0
+[P3] compilação (P3) terminou em 166 s
+[P3] whisper-small-encoder-1.0.0: carrega (whisper-small-encoder-1.0.0-fp16)
+[P3] whisper-small-decoder-1.0.0: carrega (whisper-small-decoder-1.0.0-fp16)
+[P3] whisper-small-encoder-1.0.0: {"ferramenta":"P3compilar_baixa_memoria.py","precisao":"mista","precision_do_p2":"FP16","restricao":"obey","camadas_fp32":{"DIV":25,"POW":25,"REDUCE":50,"SOFTMAX":12,"SQRT":25,"SUB":25,"SUM":25},"work
+[P3] whisper-small-decoder-1.0.0: {"ferramenta":"P3compilar_baixa_memoria.py","precisao":"mista","precision_do_p2":"FP16","restricao":"obey","camadas_fp32":{"DIV":37,"POW":37,"REDUCE":74,"SOFTMAX":24,"SQRT":37,"SUB":37,"SUM":37},"work
+[P3] transcrição de exemplo (jfk.wav do P2, em inglês):
+{"text": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country.", "confidence": 0.9119, "latency_ms": 803.883644999587, "gpu_memory_mb": 829.9601745605469}
+[P3] transcrição de exemplo: OK
+[P3] ONNX baixados apagados de /modelos (WHISPER_APAGAR_ONNX=sim)
+[P3] 506M	/opt/ods/engines/whisper-small-encoder-1.0.0
+[P3] 959M	/opt/ods/engines/whisper-small-decoder-1.0.0
+[P3] PRONTO
