@@ -603,3 +603,4 @@
 ### 2026-12-08 21:10 — base do I4 falhou no pip na placa (exit 2)
 - Saída do usuário: só a linha final do BuildKit (pip saiu com 2 = exceção não tratada: rede ou disco, provável). Log completo em ~/build-inf_i4.log na placa: pedido ao usuário.
 - Feito: I4_RESTRICOES_PIP fixa as versões de 03/12 (torch 2.15.0, mediapipe 1.3.0, numpy 1.26.4, pyarrow 17.0.0, pandas 2.3.3; repos-a6-20261203-183654.txt); torch também sob as restrições; pip em 3 camadas (cache sobrevive à falha), PIP_RETRIES 10, timeout 120.
+- 08/12 (placa) — inf_a8 subiu no d7e39ed ("todas as imagens da build existem": ods-i7-gpu:d7e39ed já construída). Log: envio ligado + "Mosaicos enviados ao A8: 9 (falhas: 0, descartados: 0)" por volta. Falta: ./inf_a8.sh testar; conferir no A8 da nuvem (Relatório/Estatísticas, CSA); limpeza (ods-i7-gpu:9e24056, builder prune, fstrim).

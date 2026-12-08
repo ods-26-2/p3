@@ -403,6 +403,7 @@ Tabela completa, com solução sugerida: [`situacao_componentes.md`](situacao_co
 
 ## 8. Histórico deste arquivo
 
+- **08/12/2026 (3):** placa: `inf_a8` de pé no I7 `d7e39ed` (imagem já existia), `source_id` `12312312312312/cam-entrada`, Kafka da nuvem; log: `[MOSAICOS] envio ao A8 ligado` e `Mosaicos enviados ao A8: 9 (falhas: 0, descartados: 0)` em cada volta. Falta o `./inf_a8.sh testar` e conferir o Relatório/Estatísticas no A8 da nuvem (VER-5).
 - **08/12/2026 (2):** `inf_a8` no I7 `main` `d7e39ed` (envio opcional dos mosaicos ao A8: `MOSAICO_ENVIO_URL`/`MOSAICO_TOKEN` no compose, valores no `inf_a8.local.env`, fora do Git), `I7_SOURCE_ID=12312312312312/cam-entrada` (o envio exige CNPJ). Só notebook (YAML, `bash -n`, código do I7 conferido); na placa: `./inf_a8.sh` (imagem nova `ods-i7-gpu:d7e39ed`) e `./inf_a8.sh testar`.
 - **08/12/2026:** cadeia do A6 atualizada (A6 `9b6f0fa`, S6 `1f71c26`, I4 `4252c0a` calibrado) e subida mais rápida (base do I4, tag reaproveitada, `preparar-codigo` e `kafka-topicos` mais leves). Só notebook.
 - **05/12/2026 (9):** placa: decoder misto COMPILADO depois do esvaziamento do cache (166 s). Encoder e decoder em precisão mista; jfk.wav certo, conf 0,912, GPU 830 MB. Falta o `testar` (T-I5Q).
