@@ -599,3 +599,7 @@
 - Feito: inf_a8.env I7_REF=d7e39ed (main; +envio_mosaicos.py sobre o 9e24056, só stdlib + cv2), I7_SOURCE_ID=12312312312312/cam-entrada (envio exige CNPJ); compose do i7 com MOSAICO_ENVIO_URL/MOSAICO_TOKEN de I7_MOSAICO_*; inf_a8.local.env (fora do Git) com URL http://34.95.227.33:3000 e token; .exemplo com modelo; comentários (env, compose, i7_continuo.py), journal, CLAUDE.md.
 - Conferido: i7_continuo.py põe scripts/ no sys.path (import envio_mosaicos ok); T-I7 filtra por I7_SOURCE_ID (segue valendo).
 - Validação: só notebook (YAML, bash -n). Placa: ./inf_a8.sh (constrói ods-i7-gpu:d7e39ed) e ./inf_a8.sh testar; log do i7 deve mostrar o envio (resumo do enviador). Remover ods-i7-gpu:9e24056 depois de validar.
+
+### 2026-12-08 21:10 — base do I4 falhou no pip na placa (exit 2)
+- Saída do usuário: só a linha final do BuildKit (pip saiu com 2 = exceção não tratada: rede ou disco, provável). Log completo em ~/build-inf_i4.log na placa: pedido ao usuário.
+- Feito: I4_RESTRICOES_PIP fixa as versões de 03/12 (torch 2.15.0, mediapipe 1.3.0, numpy 1.26.4, pyarrow 17.0.0, pandas 2.3.3; repos-a6-20261203-183654.txt); torch também sob as restrições; pip em 3 camadas (cache sobrevive à falha), PIP_RETRIES 10, timeout 120.
