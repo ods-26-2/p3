@@ -45,6 +45,11 @@ cada pedido** (o mais novo em cima em cada seção).
 
 ## 2. Pedidos do usuário (mais recentes primeiro)
 
+- **09/12 — A6 `184228b` (não rodado na placa).** O Dockerfile da APL-2 instala o Blender e o A6 gera o `.glb` de
+  cada trajetória (thread, até 120 s; a tela troca depois). Contorno no compose: `ybot.fbx` do clone montado (o
+  `.dockerignore` da APL-2 o tira da imagem; sem ele o Blender falha). Testes aceitam o JSON em
+  `entry/_processados/`; T-A6M relê a tela depois do `.glb`; T-A6G novo. Esperado 16/0/1 (ou 13/0/4). Risco: disco
+  (imagem do A6 bem maior). Recado à APL-2: tirar `avatar/*.fbx` do `.dockerignore` (ou passar `--model ybot.glb`).
 - **09/12 — Cadeia do A6 nos últimos commits do GitHub (não rodado na placa).** A6 `9b6f0fa` já era a `main`.
   S6 `1f71c26` → **`330d69b`**: léxico `calibragem/` (94 sinais; `S6_LEXICON_DIR=calibragem` no compose; imagem
   nova); cobre 92 das 94 glosas do A6 (`E-MAIL`/`e_mail` e `OSCELAR`/`oscilar` por grafia: recado). I4 `4252c0a`
@@ -417,6 +422,7 @@ Tabela completa, com solução sugerida: [`situacao_componentes.md`](situacao_co
 
 ## 8. Histórico deste arquivo
 
+- **09/12/2026 (3):** A6 `184228b` (Blender na imagem; contorno do `ybot.fbx`; T-A6G).
 - **09/12/2026 (2):** cadeia do A6 no S6 `330d69b` (léxico de 94) e no I4 `b8b1ba0` (calibrado com expressões).
 - **09/12/2026:** cadeia do A6 travada no Kafka da placa (guarda no `a6.sh`/`inf_i4.sh`, broker explícito nos testes).
 - **08/12/2026 (4):** evidência trazida pelo usuário: `./a6.sh testar` de **04/12 09:51** (placa, Kafka da placa; A6 `534db9c`, S6 `6cac9d6`, I4 `d003f95` modelo geral) **PASSOU 12, FALHOU 0, AVISO 3** (T-A6M tela com o S6 simulado; T-A6P P4 simulado sem `ods.session.started`; T-QW nenhuma frase fechada). Cadeia inteira: P4 simulado (6856 quadros do `INV2.mp4` + 90 pretos) → I4 (32 sinais, 129 marcadores; quase tudo `DESCONHECIDO`, 1 `AMARELO` 0,81) → A6 (32 recebidos, 0 descartados); A6 → S6 real (257 quadros) → A6, trajetória real copiada (T-A6T). É a versão de 04/12, não a de 08/12 (A6 `9b6f0fa`, S6 `1f71c26`, I4 `4252c0a` calibrado), ainda não rodada. Arquivo: `validacao/a6/evidencias/aceite-a6-20261204-095125.txt`.

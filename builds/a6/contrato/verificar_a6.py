@@ -127,7 +127,7 @@ def main():
         res("V-A6G", "PASSOU", "avatar 3D servido (/avatar/*.glb)", f"{len(corpo) // 1024} KB, {cab.get('Content-Type')}")
     else:
         res("V-A6G", "AVISO", "avatar 3D servido (/avatar/*.glb)",
-            f"HTTP {st} (o .glb sai do Blender, fora da imagem; a tela usa o esqueleto da trajetória)")
+            f"HTTP {st} (o .glb padrão não foi servido; o de cada trajetória sai do Blender da imagem, A6 184228b)")
 
     # ---- Kafka: leitor do comando a partir do fim atual
     cons = Consumer({"bootstrap.servers": a.bootstrap, "group.id": f"P3-verificar-a6-{uuid.uuid4().hex[:8]}",

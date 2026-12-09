@@ -15,11 +15,20 @@ p4-sim ──INV2.mp4 (memória compartilhada P4R1)──> i4 ──ods.i4.sign 
 
 | Componente | Repositório e commit | Onde | Observação |
 |---|---|---|---|
-| A6 (APL-2) | `a6` `main` `9b6f0fa` (08/12; antes `534db9c`, `bc08735`, `f9bd2d8`) | `builds/a6` | Dockerfile da equipe, `--no-mock`, porta 8086; assina a trajetória do S6 |
+| A6 (APL-2) | `a6` `main` `184228b` (09/12, Blender na imagem; antes `9b6f0fa`, `534db9c`, `bc08735`, `f9bd2d8`) | `builds/a6` | Dockerfile da equipe, `--no-mock`, porta 8086; assina a trajetória do S6 |
 | S6 (INV-2) | `s6` `main` `330d69b` (08/12; léxico `calibragem/`, 94 sinais; antes `1f71c26`) | `builds/a6` | Dockerfile da equipe; grupo `S6-synthesis-jetson`; trajetória pelo Kafka |
 | I4 (INV-2) | `i4` `main` `b8b1ba0` (08/12; calibrado com expressões; antes `4252c0a`, `d003f95`) | `builds/inf_i4` | imagem do P3 (`pyarrow==17.0.0`) em duas partes; **modo calibrado** (`I4_MODO`, usuários `hugo,lucas,giulia`) |
 
 ## Atualização de 09/12/2026 (pedido do usuário; não rodada na placa)
+
+- **A6 `184228b`:** o Dockerfile da APL-2 instala o **Blender** (apt, Debian trixie do `python:3.12-slim`) e o A6
+  gera o `.glb` animado de cada trajetória real (`blender -b --python avatar/generate_video.py`, numa thread, até
+  120 s); a tela só troca de trajetória depois do `.glb`. O `generate_video.py` abre `avatar/ybot.fbx`, que o
+  `.dockerignore` da APL-2 tira da imagem: **contorno no compose**, o `ybot.fbx` do clone montado só leitura
+  (desfazer quando a APL-2 tirar o `*.fbx` do `.dockerignore`). O JSON processado vai para
+  `entry/_processados/` (os testes aceitam as duas pastas). Teste novo **T-A6G** (o `.glb` gerado). Imagem do A6
+  bem maior (Blender e ~46 dependências diretas): medir na placa com `docker images ods-a6` e `df -h /`. O
+  painel "Cadastrar Novo Sinal" saiu da tela. O `.env` da APL-2 aponta para o Kafka da placa (não entra na imagem).
 
 - **S6 `330d69b`:** o léxico passa a ser `calibragem/` (94 sinais das calibrações; `--lexicon-dir`
   `S6_LEXICON_DIR=calibragem` no `a6.env`; o Dockerfile da INV-2 passou a copiar a pasta: imagem nova).
@@ -133,7 +142,8 @@ Rodar do worktree **`/opt/ods/p3-main`**, só com os scripts da build (sem `./od
 | T-S6 | PASSOU | o S6 real respondeu com `correlation_id` do comando, `status OK`, envelope válido |
 | T-S6J | PASSOU | o S6 publicou a trajetória em `ods.s6.synthesis.trajectory` com o `trajectory_id` da resposta, envelope `EV-SERVICO` válido, `frame_count` = quadros = o da resposta |
 | T-A6R | PASSOU | o A6 consumiu a resposta do S6 real (`correlation_id` no histórico do A6, `/app/mensagens_recebidas_kafka/historico_kafka.jsonl`) |
-| T-A6T | PASSOU | o A6 gravou a trajetória do S6 real em `/app/avatar/entry/traj_<trajectory_id>.json` (A6 `9b6f0fa`; antes AVISO) |
+| T-A6T | PASSOU | o A6 gravou a trajetória do S6 real em `/app/avatar/entry/traj_<trajectory_id>.json` (A6 `9b6f0fa`; antes AVISO); desde o `184228b`, também em `entry/_processados/` (o Blender move o JSON) |
+| T-A6G | PASSOU | o Blender da imagem gerou `/app/avatar/saida/traj_<trajectory_id>.glb` (A6 `184228b`; espera `A6_TESTE_GLB_S`, 150 s); FALHOU com erro do Blender no log, AVISO se só demorar |
 | T-A6M | PASSOU | a tela mostra a trajetória do S6 real: o `/api/translate` devolve `kafka://ods.s6.synthesis.trajectory/<id>` ou o `/api/state` a mostra (antes AVISO: S6 simulado) |
 | T-P4S | PASSOU | o P4 simulado tocou o `INV2.mp4` até o fim (104 quadros + 90 pretos de cauda) |
 | T-I4 | PASSOU (AVISO no modo calibrado sem reconhecimento) | o I4 publicou `ods.i4.sign` durante o vídeo; no modo calibrado, sinal fechado e rejeitado pelo DTW não é publicado |
@@ -143,8 +153,8 @@ Rodar do worktree **`/opt/ods/p3-main`**, só com os scripts da build (sem `./od
 | T-A6V | PASSOU | a tela do A6 serve o vídeo `A6_VIDEO_PATH` |
 | T-A6P | AVISO com o P4 simulado | a tela sincronizada pela sessão do P4 real (o simulado não publica `ods.session.started`) |
 
-Esperado com o A6 `9b6f0fa`, o S6 `330d69b`, o I4 `b8b1ba0` (calibrado, com expressões) e o P4 simulado: **PASSOU 15, FALHOU 0,
-AVISO 1** (T-A6P). Se a pessoa do `INV2.mp4` não estiver entre as calibradas: **12/0/4** (T-I4, T-A6I, T-QW, T-A6P).
+Esperado com o A6 `184228b`, o S6 `330d69b`, o I4 `b8b1ba0` (calibrado, com expressões) e o P4 simulado: **PASSOU 16, FALHOU 0,
+AVISO 1** (T-A6P). Se a pessoa do `INV2.mp4` não estiver entre as calibradas: **13/0/4** (T-I4, T-A6I, T-QW, T-A6P).
 T-QW também fica AVISO sem internet.
 
 O texto dos sinais não é conferido (o calibrado reconhece só as pessoas calibradas; o geral acerta pouco ao vivo).

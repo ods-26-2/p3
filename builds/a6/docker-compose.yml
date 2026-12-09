@@ -24,7 +24,7 @@
 #   Trajetórias do S6 -> A6 (S6 d06db83, A6 9b6f0fa): a trajetória vai inteira pelo Kafka (gzip; ~300 KB
 #        para 257 quadros) em ods.s6.synthesis.trajectory; o A6 assina o tópico, grava
 #        /app/avatar/entry/traj_<id>.json e a tela a mostra (com --no-mock, sem o S6 simulado interno).
-#        O .glb do avatar 3D depende do Blender, fora da imagem da APL-2: a tela usa o .glb padrão.
+#        Desde o A6 184228b a imagem tem o Blender e o A6 gera o .glb de cada trajetória (ver o ybot.fbx abaixo).
 #
 # Mínimo pelo código: o A6 (9b6f0fa) não consome I5, P5 nem S4; a 6c os lista, mas ficam de fora.
 #
@@ -136,6 +136,14 @@ services:
     volumes:
       # Cópias dos vídeos da placa (a6-videos e ./a6.sh video); o A6 só lê
       - a6-videos:/videos:ro
+      # Contorno (A6 184228b): o generate_video.py abre avatar/ybot.fbx (padrão do --model; o servidor não o
+      # passa), mas o .dockerignore da APL-2 tira avatar/*.fbx da imagem: sem ele, o Blender falha e a tela
+      # fica no .glb padrão. Desfazer quando a APL-2 tirar o *.fbx do .dockerignore (ou passar ybot.glb).
+      - type: bind
+        source: ${SRC_DIR}/a6/avatar/ybot.fbx
+        target: /app/avatar/ybot.fbx
+        read_only: true
+        bind: { create_host_path: false }
     ports:
       - "${A6_PORTA:-8086}:8080"
     depends_on:

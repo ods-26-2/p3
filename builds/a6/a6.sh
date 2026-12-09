@@ -210,6 +210,16 @@ TRAJ_A6=/app/avatar/entry
 TOPICO_TRAJ=ods.s6.synthesis.trajectory
 # Arquivo em que o A6 registra cada mensagem que recebe do Kafka (kafka_integration.py, save_dir padrão)
 HIST_A6=/app/mensagens_recebidas_kafka/historico_kafka.jsonl
+# A6 184228b: o Blender (generate_video.py, sem --keep-json) gera /app/avatar/saida/traj_<id>.glb e MOVE o
+# JSON para <pasta>/_processados/: a conferência aceita as duas pastas
+GLB_A6=/app/avatar/saida
+traj_a6() {   # traj_a6 <trajectory_id>: caminho do JSON da trajetória no A6 (entry/ ou entry/_processados/)
+  local p
+  for p in "$TRAJ_A6/traj_$1.json" "$TRAJ_A6/_processados/traj_$1.json"; do
+    docker exec "$A6_CONTAINER" test -f "$p" 2>/dev/null && { echo "$p"; return 0; }
+  done
+  return 1
+}
 
 # Os containers de pé são os desta versão da build? (nome fixo e imagem do commit do a6.env). Um
 # "git checkout" novo sem "./a6.sh subir" deixa rodando os antigos (nomes ods-a6-a6-1/ods-a6-s6-1, outra
@@ -292,9 +302,12 @@ EOF
     esac
   fi
   read -r tid nq fps ses pub <<<"$info"
-  if docker exec "$A6_CONTAINER" test -f "$TRAJ_A6/traj_$tid.json" 2>/dev/null; then
+  local ja
+  if ja=$(traj_a6 "$tid"); then
     rm -rf -- "$tmp"
-    ok "trajetória $tid ($nq quadros, $fps fps, sessão $ses, publicada $pub): o A6 já a gravou em $TRAJ_A6/traj_$tid.json"
+    ok "trajetória $tid ($nq quadros, $fps fps, sessão $ses, publicada $pub): o A6 já a gravou em $ja"
+    docker exec "$A6_CONTAINER" test -f "$GLB_A6/traj_$tid.glb" 2>/dev/null \
+      && ok "avatar 3D gerado: $GLB_A6/traj_$tid.glb" || aviso "sem $GLB_A6/traj_$tid.glb (o Blender ainda gera, ou falhou: ./a6.sh log a6)"
     return 0
   fi
   if ! docker cp "$tmp/$tid.json" "$A6_CONTAINER:$TRAJ_A6/traj_$tid.json"; then
@@ -475,17 +488,17 @@ testar() {
   read -r _ ta tv tprod _ tn tses terr <<<"$(grep '^TRAJETORIA ' <<<"$saida_c" || echo "TRAJETORIA 0 0 - - - - validador_não_rodou")"
   # O A6 registrou a resposta? (histórico do que ele recebe pelo Kafka; o log dele só mostra
   # "Trajetória: None", porque procura o trajectory_ref, que o S6 d06db83 não manda mais)
-  local h_rpl=0 h_traj=0 arq_traj=0 tela_estado=-
+  local h_rpl=0 h_traj=0 arq_traj=0 tela_estado=- traj_arq=
   [[ -n "$mid" && "$mid" != - ]] && h_rpl=$(no_historico_a6 "\"correlation_id\": \"$mid\"")
   if [[ -n "$rref" && "$rref" != - ]]; then
     h_traj=$(no_historico_a6 "\"trajectory_id\": \"$rref\"")
     # A6 9b6f0fa: grava a trajetória do Kafka em $TRAJ_A6/traj_<id>.json (até 20 s depois da resposta)
     limite=$((SECONDS + 20))
-    until docker exec "$A6_CONTAINER" test -f "$TRAJ_A6/traj_$rref.json" 2>/dev/null; do
+    until traj_arq=$(traj_a6 "$rref"); do
       (( SECONDS < limite )) || break
       sleep 2
     done
-    docker exec "$A6_CONTAINER" test -f "$TRAJ_A6/traj_$rref.json" 2>/dev/null && arq_traj=1
+    [[ -n "$traj_arq" ]] && arq_traj=1
     tela_estado=$(trajetoria_da_tela)
   fi
 
@@ -584,15 +597,33 @@ testar() {
   else registrar T-A6R FALHOU "A6 consumiu a resposta do S6 real" "nem no histórico nem no log do A6"; fi
   # A trajetória chega ao A6? (o 9b6f0fa assina $TOPICO_TRAJ e a grava em $TRAJ_A6/traj_<id>.json)
   if (( arq_traj )); then
-    registrar T-A6T PASSOU "A6 recebeu a trajetória do S6 real" "$TRAJ_A6/traj_$rref.json no A6$( (( h_traj > 0 )) && echo ' e no histórico')"
+    registrar T-A6T PASSOU "A6 recebeu a trajetória do S6 real" "$traj_arq no A6$( (( h_traj > 0 )) && echo ' e no histórico')"
   elif [[ -z "$rref" || "$rref" == - ]]; then registrar T-A6T FALHOU "A6 recebeu a trajetória do S6 real" "sem resposta do S6 para conferir"
   elif (( h_traj > 0 )); then registrar T-A6T FALHOU "A6 recebeu a trajetória do S6 real" "trajectory_id $rref no histórico, mas sem $TRAJ_A6/traj_$rref.json (./a6.sh log a6)"
   else registrar T-A6T FALHOU "A6 recebeu a trajetória do S6 real" "nem arquivo nem histórico com $rref em 20 s (./a6.sh log a6; ./a6.sh trajetoria $rref)"; fi
-  # A tela: o /api/translate devolve a trajetória real (até 18 s) ou ela aparece depois no /api/state
+  # Avatar 3D (A6 184228b): o Blender da imagem gera $GLB_A6/traj_<id>.glb numa thread (até 120 s)
+  if (( arq_traj )); then
+    limite=$((SECONDS + ${A6_TESTE_GLB_S:-150}))
+    until docker exec "$A6_CONTAINER" test -f "$GLB_A6/traj_$rref.glb" 2>/dev/null; do
+      (( SECONDS < limite )) || break
+      sleep 3
+    done
+    docker logs --since "$t0" "$A6_CONTAINER" > "$pasta/a6-glb.log" 2>&1 || true
+    if docker exec "$A6_CONTAINER" test -f "$GLB_A6/traj_$rref.glb" 2>/dev/null; then
+      registrar T-A6G PASSOU "avatar 3D (.glb) gerado pelo Blender" "$GLB_A6/traj_$rref.glb ($(docker exec "$A6_CONTAINER" stat -c %s "$GLB_A6/traj_$rref.glb" 2>/dev/null || echo '?') bytes)$(grep -o 'gerado com sucesso em [0-9.]*s' "$pasta/a6-glb.log" | tail -1 | sed 's/^/; /')"
+    elif grep -E 'Blender não encontrado|generate_video.py falhou|Falha ao gerar GLB' "$pasta/a6-glb.log" >/dev/null; then
+      registrar T-A6G FALHOU "avatar 3D (.glb) gerado pelo Blender" "$(grep -E 'Blender não encontrado|generate_video.py falhou|Falha ao gerar GLB' "$pasta/a6-glb.log" | tail -1 | cut -c1-200)"
+    else registrar T-A6G AVISO "avatar 3D (.glb) gerado pelo Blender" "sem $GLB_A6/traj_$rref.glb em ${A6_TESTE_GLB_S:-150}s e sem erro no log (./a6.sh log a6)"; fi
+  else registrar T-A6G FALHOU "avatar 3D (.glb) gerado pelo Blender" "sem a trajetória no A6 (T-A6T)"; fi
+  # A tela: o /api/translate devolve a trajetória real (até 18 s) ou ela aparece depois no /api/state. No A6
+  # 184228b a tela só troca depois que o Blender gera o .glb (até 120 s): relê o estado depois do T-A6G
+  if [[ -n "$rref" && "$rref" != - && "$tela_ref" != "$rref" && "$tela_estado" != "$rref" ]]; then
+    tela_estado=$(trajetoria_da_tela)
+  fi
   if [[ -n "$rref" && "$rref" != - && "$tela_ref" == "$rref" ]]; then
     registrar T-A6M PASSOU "a tela mostra a trajetória do S6 real" "/api/translate devolveu $tela_ref"
   elif [[ -n "$rref" && "$rref" != - && "$tela_estado" == "$rref" ]]; then
-    registrar T-A6M PASSOU "a tela mostra a trajetória do S6 real" "$rref no /api/state (o /api/translate respondeu antes dela: ${tela_ref:-?})"
+    registrar T-A6M PASSOU "a tela mostra a trajetória do S6 real" "$rref no /api/state (o /api/translate respondeu antes dela, ou o Blender demorou: ${tela_ref:-?})"
   elif [[ "$tela_ref" == traj_* || "$tela_ref" == sim-* ]]; then
     registrar T-A6M FALHOU "a tela mostra a trajetória do S6 real" "a tela usou o S6 SIMULADO do A6 (${tela_ref}); real: ${rref:-?} (rodando sem --no-mock?)"
   else registrar T-A6M FALHOU "a tela mostra a trajetória do S6 real" "/api/translate ${tela_ref:-?}, /api/state ${tela_estado:-?}; real: ${rref:-?}"; fi
@@ -835,12 +866,13 @@ registrar_saida() {   # registrar_saida <arquivo>
 # Conferências que só se fazem de dentro do container do A6: arquivo da trajetória e histórico do Kafka
 a6_gravou_trajetoria() {   # a6_gravou_trajetoria <id> <trajectory_id>
   local limite=$((SECONDS + 20))
-  until docker exec "$A6_CONTAINER" test -f "$TRAJ_A6/traj_$2.json" 2>/dev/null; do
-    (( SECONDS < limite )) || { registrar "$1" FALHOU "A6 grava a trajetória do Kafka" "sem $TRAJ_A6/traj_$2.json em 20 s"; return 0; }
+  local arq
+  until arq=$(traj_a6 "$2"); do
+    (( SECONDS < limite )) || { registrar "$1" FALHOU "A6 grava a trajetória do Kafka" "sem $TRAJ_A6/[_processados/]traj_$2.json em 20 s"; return 0; }
     sleep 2
   done
-  local tam; tam=$(docker exec "$A6_CONTAINER" stat -c %s "$TRAJ_A6/traj_$2.json" 2>/dev/null || echo '?')
-  registrar "$1" PASSOU "A6 grava a trajetória do Kafka" "$TRAJ_A6/traj_$2.json ($tam bytes)"
+  local tam; tam=$(docker exec "$A6_CONTAINER" stat -c %s "$arq" 2>/dev/null || echo '?')
+  registrar "$1" PASSOU "A6 grava a trajetória do Kafka" "$arq ($tam bytes)"
 }
 
 verificar_s6() {   # verificar_s6 <pasta> [--completo]
