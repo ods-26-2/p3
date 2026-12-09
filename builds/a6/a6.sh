@@ -22,6 +22,11 @@
 #   ./a6.sh repos [s6|a6|i4] testes das equipes da cadeia: unitários do S6 (os test_s6_* do repositório i4,
 #                                  contra o s6), integração do A6 com o S6 real (testar_com_s6.py da APL-2) e
 #                                  a suíte do I4 (../inf_i4/inf_i4.sh repos) → resultados/repos-a6-*.txt
+#   ./a6.sh verificar [kafka|s6|a6|i4|todas] [--completo]   cada parte ISOLADA, com entradas do P3: Kafka;
+#                                  S6 por comandos direto no Kafka (síntese, trajetória, erros, idempotência,
+#                                  léxico × A6; --completo: cada glosa do S6); A6 por rota HTTP e sinais de
+#                                  teste no Kafka (sessão p3-verif-*); I4 + P4 = inf_i4.sh testar
+#                                  → resultados/verificar-a6-*.txt
 #   ./a6.sh log [a6|s6]      acompanha o log (Ctrl+C para sair)
 #   ./a6.sh status           containers (A6, S6 e a base inf_i4), memória, disco e Kafka
 #   ./a6.sh parar            derruba o A6 e o S6 (a inf_i4 fica: ../inf_i4/inf_i4.sh parar)
@@ -38,6 +43,13 @@ ONESHOT=(kafka-topicos a6-videos)
 
 # shellcheck source=../comum/lib.sh
 source "$(dirname "$(readlink -f "$0")")/../comum/lib.sh"
+
+# ---------------------------------------------------------------- Kafka: só o da PLACA (09/12/2026)
+# A cadeia do A6 roda inteira no Kafka da turma NA PLACA (decisão do usuário): nunca o da nuvem, nem por
+# a6.local.env. Recusa qualquer comando com outro broker (o host tem de ser o JETSON_IP).
+[[ "${KAFKA_BROKER%%:*}" == "${JETSON_IP:?defina JETSON_IP no a6.env}" ]] \
+  || erro "KAFKA_BROKER=$KAFKA_BROKER não é o Kafka da placa ($JETSON_IP:9093). A cadeia do A6 usa só o da placa:
+  confira o a6.env e o a6.local.env (tire o KAFKA_BROKER de lá)."
 
 BASE=inf_i4
 BASE_DIR="$ODS_DIR_BUILDS/$BASE"
@@ -687,7 +699,7 @@ suite_s6() {
   (( ${#args[@]} )) || { echo "o i4 não tem tests/test_s6_*.py"; return 0; }
   echo "testes: $(cd "$SRC_DIR/i4/tests" && echo test_s6_*.py) (i4 ${i4ref:0:7}) · código: s6 ${S6_REF:0:7}"
   docker run --rm "${args[@]}" -v "$SRC_DIR/s6:/r/pkg/s6:ro" -w /r \
-    -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/r/pkg:/r/pkg/s6:/tmp/pt \
+    -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/r/pkg:/r/pkg/s6:/tmp/pt -e ODS_KAFKA_BOOTSTRAP="$KAFKA_BROKER" \
     --entrypoint sh "$img" -c \
     'pip install -q --no-cache-dir --target /tmp/pt pytest >/dev/null 2>&1 || { echo "não instalei o pytest (sem rede?)"; exit 3; }
      python -c "import numpy, pandas, pyarrow; print(\"versões: numpy\", numpy.__version__, \"· pandas\", pandas.__version__, \"· pyarrow\", pyarrow.__version__)"
@@ -703,7 +715,7 @@ suite_a6() {   # suite_a6 <pasta>
   echo "testar_com_s6.py --frase \"$A6_TESTE_TEXTO\" --timeout $A6_TESTE_S6_S · broker $KAFKA_BROKER"
   offsets_brutos > "$pasta/a6-offsets-1.txt"
   saida=$(docker run --rm -v "$script:/app/testar_com_s6.py:ro" -w /app \
-    -e PYTHONDONTWRITEBYTECODE=1 -e KAFKA_BOOTSTRAP_SERVERS="$KAFKA_BROKER" \
+    -e PYTHONDONTWRITEBYTECODE=1 -e KAFKA_BOOTSTRAP_SERVERS="$KAFKA_BROKER" -e ODS_KAFKA_BOOTSTRAP="$KAFKA_BROKER" \
     "$img" python testar_com_s6.py --frase "$A6_TESTE_TEXTO" --timeout "$A6_TESTE_S6_S" 2>&1 || true)
   grep -vE '^%[0-9]\|' <<<"$saida" \
     | grep -E '^ ?\[|^ ->|correlation_id|"status"|trajectory_ref|unknown_signs|Erro|Error|Traceback|^[A-Za-z]+Error' || true
@@ -764,6 +776,159 @@ repos() {
   echo; echo "Relatório: $ODS_DIR_APP/$rel"
 }
 
+# ---------------------------------------------------------------- verificação por parte (./a6.sh verificar)
+#
+# Cada parte isolada, com entrada feita pelo P3, em vez da cadeia de ponta a ponta do "testar" (09/12/2026):
+#   kafka  broker, container da turma, tópicos, limite do tópico das trajetórias, consumidores do A6 e do S6
+#   s6     comandos direto ao S6 pelo Kafka (contrato/verificar_s6.py, na imagem do S6): síntese, trajetória,
+#          glosa desconhecida, erros controlados, speed_factor, marcador, idempotência, outro alvo, léxico
+#   a6     rotas HTTP e consumo pelo Kafka (contrato/verificar_a6.py): página, estado, vídeo, avatar,
+#          pré-validação, comando ao S6, trajetória real na tela, sinal/marcador do I4, sugestão, fechamento
+#          da frase, Qwen3, envelope inválido; mais o histórico e os arquivos dentro do container do A6
+#   i4     I4 + P4 simulado da inf_i4 (= ../inf_i4/inf_i4.sh testar)
+# Efeitos: o S6 sintetiza ~10 pedidos (o A6 recebe as trajetórias; a tela mostra a última); a frase de
+# teste do A6 (sessão p3-verif-*) chama a API Qwen3 uma vez. Nada é feito no container "kafka".
+
+verificar_kafka() {
+  local st v lst cfg lim t falta=()
+  st=$(docker ps -a --filter name="^${KAFKA_CONTAINER:-kafka}\$" --format '{{.Status}}' || true)
+  if [[ "$st" == Up* ]]; then registrar V-K1 PASSOU "container ${KAFKA_CONTAINER:-kafka} da turma de pé" "$st"
+  else registrar V-K1 FALHOU "container ${KAFKA_CONTAINER:-kafka} da turma de pé" "${st:-ausente} (não é da build: avisar o dono)"; fi
+  v=$(kafka kafka-broker-api-versions --bootstrap-server "$KAFKA_BROKER" 2>/dev/null | grep -m1 'id:' || true)
+  if [[ -n "$v" ]]; then registrar V-K2 PASSOU "broker responde em $KAFKA_BROKER" "$(cut -c1-80 <<<"$v")"
+  else registrar V-K2 FALHOU "broker responde em $KAFKA_BROKER" "sem resposta (docker inspect kafka: KAFKA_ADVERTISED_LISTENERS)"; return 0; fi
+  lst=$(kafka kafka-topics --bootstrap-server "$KAFKA_BROKER" --list 2>/dev/null || true)
+  for t in ods.s6.synthesis.command ods.s6.synthesis.reply "$TOPICO_TRAJ" ods.i4.sign ods.i4.facial_marker \
+           ods.session.started ods.i4.lexicon_capture.command ods.i4.lexicon_capture.reply; do
+    grep -qxF "$t" <<<"$lst" || falta+=("$t")
+  done
+  if (( ${#falta[@]} == 0 )); then registrar V-K3 PASSOU "tópicos da cadeia existem" "8 tópicos (A6, S6, I4, sessão, captura)"
+  else registrar V-K3 FALHOU "tópicos da cadeia existem" "faltam: ${falta[*]} (o kafka-topicos do ./a6.sh subir os cria)"; fi
+  cfg=$(kafka kafka-configs --bootstrap-server "$KAFKA_BROKER" --describe --entity-type topics --entity-name "$TOPICO_TRAJ" 2>/dev/null || true)
+  lim=$(grep -o 'max.message.bytes=[0-9]*' <<<"$cfg" | head -n1 | cut -d= -f2)
+  if [[ "${lim:-0}" =~ ^[0-9]+$ ]] && (( ${lim:-0} >= 5242880 )); then
+    registrar V-K4 PASSOU "limite do tópico das trajetórias" "$TOPICO_TRAJ max.message.bytes $lim"
+  else registrar V-K4 FALHOU "limite do tópico das trajetórias" "max.message.bytes ${lim:-padrão do broker (~1 MB)}: frase longa não passa"; fi
+  local ga gs
+  ga=$(membros_do_grupo A6-libras-correcao); gs=$(membros_do_grupo "$S6_GROUP_ID")
+  if (( ga > 0 && gs > 0 )); then registrar V-K5 PASSOU "consumidores do A6 e do S6 no broker" "A6-libras-correcao $ga, $S6_GROUP_ID $gs"
+  else registrar V-K5 FALHOU "consumidores do A6 e do S6 no broker" "A6-libras-correcao $ga, $S6_GROUP_ID $gs (./a6.sh log a6|s6)"; fi
+}
+
+# Roda um verificador do contrato/ na imagem do S6 (rede da placa: alcança o broker e o A6 em 127.0.0.1)
+verificador() {   # verificador <script.py> <pasta> [argumentos…]
+  local script=$1 pasta=$2; shift 2
+  docker run --rm --network host --user "$(id -u):$(id -g)" --entrypoint python -e PYTHONPATH=/app -e PYTHONDONTWRITEBYTECODE=1 -e ODS_KAFKA_BOOTSTRAP="$KAFKA_BROKER" \
+    -v "$ODS_DIR_APP/contrato:/p3/contrato:ro" -v "$SRC_DIR/a6/lexicon_a6.json:/p3/lexicon_a6.json:ro" \
+    -v "$ODS_DIR_APP/$pasta:/p3/saida" "ods-s6:$S6_REF" -u "/p3/contrato/$script" "$@"
+}
+
+# As linhas "V <id> <resultado> <o que>|<detalhe>" de um verificador → registrar
+registrar_saida() {   # registrar_saida <arquivo>
+  local id r resto
+  while read -r _ id r resto; do
+    registrar "$id" "$r" "${resto%%|*}" "${resto#*|}"
+  done < <(grep '^V ' "$1")
+}
+
+# Conferências que só se fazem de dentro do container do A6: arquivo da trajetória e histórico do Kafka
+a6_gravou_trajetoria() {   # a6_gravou_trajetoria <id> <trajectory_id>
+  local limite=$((SECONDS + 20))
+  until docker exec "$A6_CONTAINER" test -f "$TRAJ_A6/traj_$2.json" 2>/dev/null; do
+    (( SECONDS < limite )) || { registrar "$1" FALHOU "A6 grava a trajetória do Kafka" "sem $TRAJ_A6/traj_$2.json em 20 s"; return 0; }
+    sleep 2
+  done
+  local tam; tam=$(docker exec "$A6_CONTAINER" stat -c %s "$TRAJ_A6/traj_$2.json" 2>/dev/null || echo '?')
+  registrar "$1" PASSOU "A6 grava a trajetória do Kafka" "$TRAJ_A6/traj_$2.json ($tam bytes)"
+}
+
+verificar_s6() {   # verificar_s6 <pasta> [--completo]
+  rodando "$PROJETO" s6 || { registrar V-S6 FALHOU "S6 de pé" "o S6 não está rodando (./a6.sh subir)"; return 0; }
+  local extra=() saida
+  [[ "${2:-}" == --completo ]] && extra=(--completo)
+  verificador verificar_s6.py "$1" --bootstrap "$KAFKA_BROKER" --lexico-a6 /p3/lexicon_a6.json \
+    --versao "$S6_LEXICON_VERSION" --prazo "$A6_TESTE_S6_S" --saida /p3/saida/s6 "${extra[@]}" \
+    > "$1/s6.txt" 2> "$1/s6.err" || true
+  sed 's/^/  /' "$1/s6.err" | grep -v '^  $' | tail -5
+  grep -q '^V ' "$1/s6.txt" || { registrar V-S6 FALHOU "verificador do S6 rodou" "$(tail -1 "$1/s6.err" | cut -c1-160)"; return 0; }
+  registrar_saida "$1/s6.txt"
+  saida=$(awk '$1 == "TRAJ" { print $2 }' "$1/s6.txt")
+  if [[ -n "$saida" ]] && rodando "$PROJETO" a6; then a6_gravou_trajetoria V-S6A6 "$saida"; fi
+  docker logs --since 10m "$S6_CONTAINER" > "$1/s6.log" 2>&1 || true
+}
+
+verificar_a6() {   # verificar_a6 <pasta>
+  rodando "$PROJETO" a6 || { registrar V-A6 FALHOU "A6 de pé" "o A6 não está rodando (./a6.sh subir)"; return 0; }
+  local t0 id v n falta=()
+  t0=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  verificador verificar_a6.py "$1" --url "$URL_A6" --bootstrap "$KAFKA_BROKER" --versao "$S6_LEXICON_VERSION" \
+    --saida /p3/saida/a6 > "$1/a6.txt" 2> "$1/a6.err" || true
+  sed 's/^/  /' "$1/a6.err" | grep -v '^  $' | tail -5
+  grep -q '^V ' "$1/a6.txt" || { registrar V-A6 FALHOU "verificador do A6 rodou" "$(tail -1 "$1/a6.err" | cut -c1-160)"; return 0; }
+  registrar_saida "$1/a6.txt"
+  # O que o A6 recebeu pelo Kafka fica no histórico dele (um registro por mensagem, com o envelope bruto)
+  for id in SINAL1 SINAL2 MARCADOR; do
+    v=$(awk -v k="$id" '$1 == "IDS" && $2 == k { print $3 }' "$1/a6.txt")
+    [[ -n "$v" ]] || continue
+    n=$(no_historico_a6 "\"message_id\": \"$v\"")
+    (( n > 0 )) || falta+=("$id")
+  done
+  if (( ${#falta[@]} == 0 )); then registrar V-A6J PASSOU "histórico do que o A6 recebeu ($HIST_A6)" "os 2 sinais e o marcador de teste registrados"
+  else registrar V-A6J FALHOU "histórico do que o A6 recebeu ($HIST_A6)" "faltam: ${falta[*]}"; fi
+  v=$(awk '$1 == "IDS" && $2 == "TRAJ" { print $3 }' "$1/a6.txt")
+  [[ -n "$v" ]] && a6_gravou_trajetoria V-A6T "$v"
+  docker logs --since "$t0" "$A6_CONTAINER" > "$1/a6.log" 2>&1 || true
+  if grep 'mensagem descartada' "$1/a6.log" >/dev/null; then
+    registrar V-A6L PASSOU "descarte do envelope inválido no log do A6" "$(grep -m1 'mensagem descartada' "$1/a6.log" | sed 's/^.*mensagem/mensagem/' | cut -c1-100)"
+  else registrar V-A6L FALHOU "descarte do envelope inválido no log do A6" "nenhum 'mensagem descartada' desde $t0"; fi
+}
+
+verificar_i4() {   # verificar_i4 <pasta>: a verificação da própria inf_i4 (I4 + P4 simulado ou real)
+  local rc=0 resumo
+  "$BASE_DIR/$BASE.sh" testar > "$1/i4.txt" 2>&1 || rc=$?
+  resumo=$(grep '^Resumo' "$1/i4.txt" | tail -1)
+  grep -E '^T-[A-Z0-9]+ ' "$1/i4.txt" | sed 's/^/  inf_i4: /' || true
+  if [[ -z "$resumo" ]]; then registrar V-I4 FALHOU "I4 + P4 da $BASE ($BASE.sh testar)" "não rodou: $(grep -m1 '✘' "$1/i4.txt" | cut -c1-140)"
+  elif (( rc == 0 )); then registrar V-I4 PASSOU "I4 + P4 da $BASE ($BASE.sh testar)" "$resumo"
+  else registrar V-I4 FALHOU "I4 + P4 da $BASE ($BASE.sh testar)" "$resumo (detalhes em $1/i4.txt)"; fi
+}
+
+verificar() {   # verificar [kafka|s6|a6|i4|todas] [--completo]
+  local so=todas completo="" arg
+  for arg in "$@"; do
+    case "$arg" in kafka|s6|a6|i4|todas) so=$arg ;; --completo) completo=--completo ;;
+      *) erro "uso: ./a6.sh verificar [kafka|s6|a6|i4|todas] [--completo]" ;; esac
+  done
+  [[ "$so" == kafka || "$so" == i4 ]] || exigir_containers_atuais
+  local ts pasta rel
+  ts=$(date +%Y%m%d-%H%M%S); pasta="resultados/verificar-a6-$ts"; rel="$pasta.txt"
+  mkdir -p "$pasta"
+  RES=()
+  if [[ "$so" == todas || "$so" == kafka ]]; then etapa "Kafka"; verificar_kafka; fi
+  if [[ "$so" == todas || "$so" == s6 ]]; then etapa "S6 (comandos direto pelo Kafka)"; verificar_s6 "$pasta" "$completo"; fi
+  if [[ "$so" == todas || "$so" == a6 ]]; then etapa "A6 (rotas HTTP e consumo pelo Kafka; a frase espera a Qwen3)"; verificar_a6 "$pasta"; fi
+  if [[ "$so" == todas || "$so" == i4 ]]; then etapa "I4 + P4 ($BASE.sh testar; toca o vídeo inteiro)"; verificar_i4 "$pasta"; fi
+
+  local pa=0 f=0 a=0 linha id r oque det
+  for linha in "${RES[@]}"; do
+    case "$(cut -d'|' -f2 <<<"$linha")" in PASSOU) pa=$((pa+1)) ;; FALHOU) f=$((f+1)) ;; *) a=$((a+1)) ;; esac
+  done
+  {
+    echo "Verificação por parte da build a6 ($so) — $(date '+%Y-%m-%d %H:%M:%S') — $(uname -n)"
+    echo "Kafka: $KAFKA_BROKER · A6 ${A6_REF:0:7}, S6 ${S6_REF:0:7}, I4 $(ref_da_base I4_REF | cut -c1-7) ($BASE, modo $(modo_da_base 2>/dev/null | cut -d' ' -f1))"
+    echo
+    for linha in "${RES[@]}"; do
+      IFS='|' read -r id r oque det <<<"$linha"
+      printf '%-7s %-7s %-48s %s\n' "$id" "$r" "$oque" "$det"
+    done
+    echo
+    echo "Resumo: PASSOU $pa, FALHOU $f, AVISO $a"
+  } | tee "$rel"
+  echo
+  echo "Relatório: $ODS_DIR_APP/$rel (saídas, mensagens e logs em $pasta/)"
+  (( f == 0 ))
+}
+
 # ---------------------------------------------------------------- estado
 
 status() {
@@ -799,6 +964,7 @@ case "${1:-subir}" in
   video)    shift; video "$@" ;;
   traduzir) shift; traduzir "$*" ;;
   repos)    shift; repos "${1:-todos}" ;;
+  verificar) shift; verificar "$@" ;;
   log)      shift; dc logs -f --tail 50 "${1:-a6}" ;;
   parar)    ods_principal parar; echo "A $BASE (I4 + P4 simulado) continua de pé: $BASE_DIR/$BASE.sh parar" ;;
   *)        ods_principal "$@" ;;

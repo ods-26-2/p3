@@ -4,9 +4,9 @@ Guia de execução e de teste da build `builds/inf_i4` (P3 · SIS-1), montada em
 de teste é o `INV2.mp4` da pasta da SIS-2 (`/home/sys2/SIS-2/videos`).
 
 > **03/12/2026 (decisão do usuário):** a build passou a ser a **base da `builds/a6`** (cadeia do A6 inteira na placa,
-> guia em [`../a6/GUIA-BUILD-A6.md`](../a6/GUIA-BUILD-A6.md)): **Kafka da placa** (`172.18.4.56:9093`, o da nuvem só
-> por `inf_i4.local.env`) e I4 `d003f95` (**desde 08/12: `4252c0a`, modo calibrado; ver a seção 0**) (o `s6_synthesis/` saiu do repositório e do Dockerfile; o `ao_vivo` e o
-> `ods_bus` não mudaram). Onde este guia diz "Kafka da nuvem", leia "Kafka da build". O `./a6.sh` sobe esta build.
+> guia em [`../a6/GUIA-BUILD-A6.md`](../a6/GUIA-BUILD-A6.md)): **Kafka da placa** (`172.18.4.56:9093`; o da nuvem nunca,
+> nem por `inf_i4.local.env`: o script recusa) e I4 `d003f95` (**desde 08/12: `4252c0a`, modo calibrado; ver a seção 0**) (o `s6_synthesis/` saiu do repositório e do Dockerfile; o `ao_vivo` e o
+> `ods_bus` não mudaram). Onde este guia diz "Kafka da nuvem", leia "Kafka da placa": a cadeia do A6 não usa o da nuvem (09/12/2026). O `./a6.sh` sobe esta build.
 >
 > **Cauda de quadros pretos (03/12/2026):** depois do vídeo, o P4 simulado manda `I4_CAUDA_S` (padrão 3 s) de
 > quadros pretos na mesma sessão. Motivo: o I4 só fecha um sinal ao receber quadro novo, e o `INV2.mp4` (104
@@ -73,7 +73,7 @@ cd builds/inf_i4
 ./inf_i4.sh                           # constrói (vários minutos na 1ª vez) e sobe o p4-sim e o i4
 sudo fstrim -v /                      # depois da 1ª construção (CLAUDE.md §6)
 ./inf_i4.sh repos                     # suíte da INV-2 na imagem: prova a fixação do pyarrow
-./inf_i4.sh testar                    # toca o INV2.mp4 e confere os sinais no Kafka da nuvem
+./inf_i4.sh testar                    # toca o INV2.mp4 e confere os sinais no Kafka da placa
 ./inf_i4.sh sinais                    # os sinais que o I4 fechou
 ```
 
@@ -85,7 +85,7 @@ sudo fstrim -v /                      # depois da 1ª construção (CLAUDE.md §
 | T-I4C | PASSOU | `i4` e `p4-sim` em `running`, sem reinício |
 | T-P4S | PASSOU | O P4 simulado tocou o vídeo até o fim |
 | T-I4V | PASSOU | O I4 fechou sinais (`[FIM sinal …]` no log) |
-| T-I4 | PASSOU | `ods.i4.sign` com o `session_id` da sessão do teste no Kafka da nuvem |
+| T-I4 | PASSOU | `ods.i4.sign` com o `session_id` da sessão do teste no Kafka da placa |
 | T-C1 | PASSOU | Contrato pelo `validate_message` da própria INV-2 (perfil EV-SINAL) |
 | T-C2 | PASSOU ou AVISO | `ods.i4.facial_marker`; AVISO se não houver marcador (o NEUTRO não é publicado) |
 

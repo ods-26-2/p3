@@ -7,7 +7,7 @@ cada pedido** (o mais novo em cima em cada seção).
 - **`CLAUDE.md`:** regras e contexto técnico (Jetson, Kafka, lições, pendências por equipe na §8).
 - **`temp/PROGRESSO.md`:** o diário detalhado, passo a passo (o antigo está em `temp/PROGRESSO-arquivo-*.md`).
 
-Última atualização: **08/12/2026**.
+Última atualização: **09/12/2026**.
 
 ---
 
@@ -45,6 +45,14 @@ cada pedido** (o mais novo em cima em cada seção).
 
 ## 2. Pedidos do usuário (mais recentes primeiro)
 
+- **09/12 — Cadeia do A6 só no Kafka da placa (nunca o da nuvem).** Análise: compose, `.env` e scripts já
+  usavam `172.18.4.56:9093`; os riscos eram o `.local.env` (o exemplo da `inf_i4` oferecia a nuvem) e os padrões
+  das equipes, que caem na nuvem quando falta a variável (`ods_bus` do I4/S6: `DEFAULT_BOOTSTRAP` 34.66…; `ENV` do
+  Dockerfile do A6). Feito: `a6.sh` e `inf_i4.sh` recusam qualquer comando com `KAFKA_BROKER` fora do
+  `JETSON_IP` (testado com um `.local.env` apontando para a nuvem); `ODS_KAFKA_BOOTSTRAP` explícito nos
+  `docker run` de testes/verificadores (antes, sem a variável, iriam para a nuvem se tocassem o Kafka); opção da
+  nuvem tirada do `inf_i4.local.env.exemplo`, comentários e guia. Só notebook (`bash -n` + docker falso). Na
+  placa: conferir que não há `KAFKA_BROKER` no `a6.local.env`/`inf_i4.local.env` do `/opt/ods/p3-main`.
 - **08/12 — Cadeia do A6 nos commits novos + subida mais rápida (não rodado na placa).** A6 `9b6f0fa` (assina
   `ods.s6.synthesis.trajectory`, grava `traj_<id>.json`, tela sem o S6 simulado com `--no-mock`; léxico de 94
   sinais), S6 `1f71c26` (só parquets fora da imagem: tag reaproveitada, sem build), I4 `4252c0a` no **modo
@@ -403,6 +411,7 @@ Tabela completa, com solução sugerida: [`situacao_componentes.md`](situacao_co
 
 ## 8. Histórico deste arquivo
 
+- **09/12/2026:** cadeia do A6 travada no Kafka da placa (guarda no `a6.sh`/`inf_i4.sh`, broker explícito nos testes).
 - **08/12/2026 (4):** evidência trazida pelo usuário: `./a6.sh testar` de **04/12 09:51** (placa, Kafka da placa; A6 `534db9c`, S6 `6cac9d6`, I4 `d003f95` modelo geral) **PASSOU 12, FALHOU 0, AVISO 3** (T-A6M tela com o S6 simulado; T-A6P P4 simulado sem `ods.session.started`; T-QW nenhuma frase fechada). Cadeia inteira: P4 simulado (6856 quadros do `INV2.mp4` + 90 pretos) → I4 (32 sinais, 129 marcadores; quase tudo `DESCONHECIDO`, 1 `AMARELO` 0,81) → A6 (32 recebidos, 0 descartados); A6 → S6 real (257 quadros) → A6, trajetória real copiada (T-A6T). É a versão de 04/12, não a de 08/12 (A6 `9b6f0fa`, S6 `1f71c26`, I4 `4252c0a` calibrado), ainda não rodada. Arquivo: `validacao/a6/evidencias/aceite-a6-20261204-095125.txt`.
 - **08/12/2026 (3):** placa: `inf_a8` de pé no I7 `d7e39ed` (imagem já existia), `source_id` `12312312312312/cam-entrada`, Kafka da nuvem; log: `[MOSAICOS] envio ao A8 ligado` e `Mosaicos enviados ao A8: 9 (falhas: 0, descartados: 0)` em cada volta. Falta o `./inf_a8.sh testar` e conferir o Relatório/Estatísticas no A8 da nuvem (VER-5).
 - **08/12/2026 (2):** `inf_a8` no I7 `main` `d7e39ed` (envio opcional dos mosaicos ao A8: `MOSAICO_ENVIO_URL`/`MOSAICO_TOKEN` no compose, valores no `inf_a8.local.env`, fora do Git), `I7_SOURCE_ID=12312312312312/cam-entrada` (o envio exige CNPJ). Só notebook (YAML, `bash -n`, código do I7 conferido); na placa: `./inf_a8.sh` (imagem nova `ods-i7-gpu:d7e39ed`) e `./inf_a8.sh testar`.

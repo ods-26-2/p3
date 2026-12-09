@@ -24,7 +24,7 @@
 #   ./inf_i4.sh status       containers, versões, memória, disco e Kafka
 #   ./inf_i4.sh parar        derruba a build (volumes mantidos)
 #
-# Kafka: o da PLACA (KAFKA_BROKER do .env, o mesmo da builds/a6; o da nuvem só por inf_i4.local.env). O container "kafka" da
+# Kafka: só o da PLACA (KAFKA_BROKER do .env, o mesmo da builds/a6; nunca o da nuvem). O container "kafka" da
 # placa tem de continuar rodando: a build confere e avisa, e nunca o para. A pasta de vídeos da SIS-2 é
 # montada só para leitura. Rodar do /opt/ods/p3-main, só com ./inf_i4.sh (sem ./ods.sh trocar).
 # Depois da primeira construção (imagem grande), rode "sudo fstrim -v /" (lição do CLAUDE.md §6).
@@ -38,6 +38,13 @@ ONESHOT=(kafka-topicos)
 
 # shellcheck source=../comum/lib.sh
 source "$(dirname "$(readlink -f "$0")")/../comum/lib.sh"
+
+# ---------------------------------------------------------------- Kafka: só o da PLACA (09/12/2026)
+# A cadeia do A6 roda inteira no Kafka da turma NA PLACA (decisão do usuário): nunca o da nuvem, nem por
+# inf_i4.local.env. Recusa qualquer comando com outro broker (o host tem de ser o JETSON_IP).
+[[ "${KAFKA_BROKER%%:*}" == "${JETSON_IP:?defina JETSON_IP no inf_i4.env}" ]] \
+  || erro "KAFKA_BROKER=$KAFKA_BROKER não é o Kafka da placa ($JETSON_IP:9093). A cadeia do A6 usa só o da placa:
+  confira o inf_i4.env e o inf_i4.local.env (tire o KAFKA_BROKER de lá)."
 
 TOPICOS_RE='^ods\.(i4\.(sign|facial_marker|keypoints)|session\.started|p4\.frame)$'
 MAX_CONTRATO=${MAX_CONTRATO:-200}
@@ -374,7 +381,7 @@ repos() {
     docker run --rm --network none --entrypoint python "$IMG" -c \
       'import numpy, pyarrow, pandas, mediapipe, torch; print("versões: numpy", numpy.__version__, "· pyarrow", pyarrow.__version__, "· pandas", pandas.__version__, "· mediapipe", mediapipe.__version__, "· torch", torch.__version__)' 2>&1 | tail -1
     # Com rede: o pytest é instalado a cada vez (não está na imagem)
-    docker run --rm -e PYTHONDONTWRITEBYTECODE=1 \
+    docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -e ODS_KAFKA_BOOTSTRAP="$KAFKA_BROKER" \
       -v "$SRC_DIR/i4/tests:/app/tests:ro" -v "$SRC_DIR/i4/models:/app/models:ro" -w /app \
       --entrypoint sh "$IMG" -c \
       'pip install -q --no-cache-dir pytest >/dev/null 2>&1 || { echo "não instalei o pytest (sem rede?)"; exit 3; }
