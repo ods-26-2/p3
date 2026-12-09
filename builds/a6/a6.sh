@@ -115,10 +115,11 @@ checar_entradas() {
 
 # Antes de construir (lib.sh, 08/12/2026): commit novo que não muda nada do que entra na imagem (Dockerfile,
 # requirements e o que ele copia, conferido no dockerfile.python da INV-2 e no Dockerfile da APL-2) só
-# ganha a tag nova na imagem que já existe, sem build. Ex.: o S6 1f71c26 só acrescentou calibragem/.
+# ganha a tag nova na imagem que já existe, sem build. Ex.: o S6 1f71c26 só acrescentou calibragem/ (o 330d69b
+# passou a copiá-la: imagem nova).
 antes_de_construir() {
   reaproveitar_imagem ods-s6 "$SRC_DIR/s6" "$S6_REF" dockerfile.python requirements-s6.txt .dockerignore \
-    ods_bus feature_extraction schema synthesis s6_pipeline.py bus_service.py lexicon_parquet
+    ods_bus feature_extraction schema synthesis s6_pipeline.py bus_service.py lexicon_parquet calibragem
   reaproveitar_imagem ods-a6 "$SRC_DIR/a6" "$A6_REF" Dockerfile .dockerignore lexicon_a6.json \
     sugestao_correcao_pipeline.py kafka_integration.py mock_s6_e_i4.py servidor_a6.py avatar dataset_maos/keypoints
 }
@@ -847,7 +848,7 @@ verificar_s6() {   # verificar_s6 <pasta> [--completo]
   local extra=() saida
   [[ "${2:-}" == --completo ]] && extra=(--completo)
   verificador verificar_s6.py "$1" --bootstrap "$KAFKA_BROKER" --lexico-a6 /p3/lexicon_a6.json \
-    --versao "$S6_LEXICON_VERSION" --prazo "$A6_TESTE_S6_S" --saida /p3/saida/s6 "${extra[@]}" \
+    --lexico-s6 "${S6_LEXICON_DIR:-calibragem}" --versao "$S6_LEXICON_VERSION" --prazo "$A6_TESTE_S6_S" --saida /p3/saida/s6 "${extra[@]}" \
     > "$1/s6.txt" 2> "$1/s6.err" || true
   sed 's/^/  /' "$1/s6.err" | grep -v '^  $' | tail -5
   grep -q '^V ' "$1/s6.txt" || { registrar V-S6 FALHOU "verificador do S6 rodou" "$(tail -1 "$1/s6.err" | cut -c1-160)"; return 0; }

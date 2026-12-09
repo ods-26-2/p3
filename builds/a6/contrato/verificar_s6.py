@@ -1,7 +1,7 @@
 """Verificação das funções do S6, isolado do A6 (P3 / SIS-1). Roda DENTRO da imagem do S6 (--network host).
 
 Uso: python verificar_s6.py --bootstrap HOST:PORTA --lexico-a6 lexicon_a6.json --versao lexicon-a6-1.3
-                            [--lexico-s6 lexicon_parquet] [--completo] [--prazo 60] [--saida pasta]
+                            [--lexico-s6 calibragem] [--completo] [--prazo 60] [--saida pasta]
 
 Manda comandos ao S6 direto pelo Kafka (producer "P3", session_id p3-verif-<hora>), como o A6 mandaria, e
 confere cada resposta (ods.s6.synthesis.reply, pelo correlation_id) e cada trajetória
@@ -125,7 +125,7 @@ def main():
     ap.add_argument("--bootstrap", required=True)
     ap.add_argument("--lexico-a6", required=True)
     ap.add_argument("--versao", required=True)
-    ap.add_argument("--lexico-s6", default="lexicon_parquet")
+    ap.add_argument("--lexico-s6", default="calibragem")
     ap.add_argument("--completo", action="store_true")
     ap.add_argument("--prazo", type=float, default=60)
     ap.add_argument("--saida")
@@ -135,7 +135,7 @@ def main():
         saida.mkdir(parents=True, exist_ok=True)
 
     # ---- léxico: o que o S6 carrega × o que o A6 pede (sem Kafka)
-    labels_s6 = sorted(p.stem.split("-", 1)[1] for p in Path(a.lexico_s6).glob("*.parquet"))
+    labels_s6 = sorted(p.stem.split("-", 1)[-1] for p in Path(a.lexico_s6).glob("*.parquet"))
     try:
         from s6_pipeline import load_lexicon  # o mesmo carregador do serviço
         labels_s6 = sorted(load_lexicon(a.lexico_s6))

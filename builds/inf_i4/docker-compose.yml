@@ -161,6 +161,9 @@ services:
         COPY lexicon/ lexicon/
         # baixa o modelo do MediaPipe na build, não na primeira execução
         RUN python -c "from pipeline.feature_extraction.landmark_extractor import ensure_model_downloaded as e; e()"
+        # I4 b8b1ba0: o modo calibrado com expressões baixaria o detector de rosto na partida (internet em tempo
+        # de execução); baixa aqui e confere que o MediaPipe o carrega
+        RUN python -c "from pipeline.live.ao_vivo_calibrado_shm import _criar_face_landmarker as f; f()"
     restart: unless-stopped
     # Simulado: o namespace de IPC do p4-sim. P4 real: o da placa (o inf_i4.sh exporta I4_IPC=host)
     ipc: ${I4_IPC:-service:p4-sim}
@@ -177,9 +180,15 @@ services:
           sleep 1
         done
         if [ "$$I4_MODO" = calibrado ]; then
-          echo "[P3] I4 ao vivo CALIBRADO: fonte $$I4_FONTE ($$I4_SOCKET), usuários $$I4_USUARIOS, Kafka $$ODS_KAFKA_BOOTSTRAP"
+          case "$$I4_CAL_EXPR" in
+            modelo) set -- --expr-model "/models/$$I4_EXPR_MODELO" ;;
+            regras) set -- --expr-rules "$$I4_EXPR_REGRAS" ;;
+            nao) set -- ;;
+            *) echo "[P3] I4_CAL_EXPR deve ser modelo, regras ou nao (está '$$I4_CAL_EXPR')"; exit 1 ;;
+          esac
+          echo "[P3] I4 ao vivo CALIBRADO: fonte $$I4_FONTE ($$I4_SOCKET), usuários $$I4_USUARIOS, expressões $$I4_CAL_EXPR $$*, Kafka $$ODS_KAFKA_BOOTSTRAP"
           exec python -u -m pipeline.live.ao_vivo_calibrado_shm --usuarios "$$I4_USUARIOS" --publish \
-            --min-confianca "$$I4_CAL_MIN_CONFIANCA" --socket "$$I4_SOCKET"
+            --min-confianca "$$I4_CAL_MIN_CONFIANCA" --socket "$$I4_SOCKET" "$$@"
         fi
         [ "$$I4_MODO" = geral ] || { echo "[P3] I4_MODO deve ser calibrado ou geral (está '$$I4_MODO')"; exit 1; }
         echo "[P3] I4 ao vivo GERAL: fonte $$I4_FONTE ($$I4_SOCKET), modelo $$I4_MODELO, expressões $$I4_EXPR_REGRAS, Kafka $$ODS_KAFKA_BOOTSTRAP"
@@ -192,6 +201,8 @@ services:
       I4_MODO: ${I4_MODO:-calibrado}
       I4_USUARIOS: ${I4_USUARIOS:-hugo,lucas,giulia}
       I4_CAL_MIN_CONFIANCA: ${I4_CAL_MIN_CONFIANCA:-0}
+      I4_CAL_EXPR: ${I4_CAL_EXPR:-modelo}
+      I4_EXPR_MODELO: ${I4_EXPR_MODELO:-expression_model_v1.pt}
       I4_MODELO: ${I4_MODELO:-model_versao_final.pt}
       I4_EXPR_REGRAS: ${I4_EXPR_REGRAS:-padrao}
       I4_MIN_CONFIANCA: ${I4_MIN_CONFIANCA:-0.5}

@@ -66,7 +66,7 @@ case "${I4_MODO:-calibrado}" in
 esac
 eh_calibrado() { [[ "$I4_MODO" == calibrado ]]; }
 modo_desc() {
-  if eh_calibrado; then echo "modo calibrado (DTW), usuários $I4_USUARIOS"
+  if eh_calibrado; then echo "modo calibrado (DTW), usuários $I4_USUARIOS, expressões ${I4_CAL_EXPR:-modelo}"
   else echo "modo geral, modelo $I4_MODELO, expressões $I4_EXPR_REGRAS, confiança mínima $I4_MIN_CONFIANCA"; fi
 }
 # Linhas do log do I4 nos dois modos. Geral (ao_vivo): "[FIM sinal …", "[SESSÃO] Nova sessão P4". Calibrado
@@ -522,7 +522,7 @@ testar_p4() {
   elif (( ${t:-0} == 0 )); then registrar T-C1 FALHOU "contrato ods.i4.sign (validador da INV-2)" "nenhuma mensagem para conferir ($e)"
   elif (( v == t )); then registrar T-C1 PASSOU "contrato ods.i4.sign (validador da INV-2)" "$v de $t válidas (EV-SINAL); artifact_version $versoes"
   else registrar T-C1 FALHOU "contrato ods.i4.sign (validador da INV-2)" "$v de $t válidas; 1º erro: $e"; fi
-  if (( ${tf:-0} == 0 )) && eh_calibrado; then registrar T-C2 AVISO "contrato ods.i4.facial_marker" "modo calibrado: não publica marcadores faciais"
+  if (( ${tf:-0} == 0 )) && eh_calibrado && [[ "${I4_CAL_EXPR:-modelo}" == nao ]]; then registrar T-C2 AVISO "contrato ods.i4.facial_marker" "modo calibrado sem expressões (I4_CAL_EXPR=nao)"
   elif (( ${tf:-0} == 0 )); then registrar T-C2 AVISO "contrato ods.i4.facial_marker" "nenhum marcador novo (o NEUTRO não é publicado)"
   elif (( vf == tf )); then registrar T-C2 PASSOU "contrato ods.i4.facial_marker" "$vf de $tf válidas ($sf da sessão do teste)"
   else registrar T-C2 FALHOU "contrato ods.i4.facial_marker" "$vf de $tf válidas; 1º erro: $ef"; fi
@@ -625,7 +625,7 @@ testar() {
   elif (( ${t:-0} == 0 )); then registrar T-C1 FALHOU "contrato ods.i4.sign (validador da INV-2)" "nenhuma mensagem para conferir ($e)"
   elif (( v == t )); then registrar T-C1 PASSOU "contrato ods.i4.sign (validador da INV-2)" "$v de $t válidas (EV-SINAL); artifact_version $versoes"
   else registrar T-C1 FALHOU "contrato ods.i4.sign (validador da INV-2)" "$v de $t válidas; 1º erro: $e"; fi
-  if (( ${tf:-0} == 0 )) && eh_calibrado; then registrar T-C2 AVISO "contrato ods.i4.facial_marker" "modo calibrado: não publica marcadores faciais"
+  if (( ${tf:-0} == 0 )) && eh_calibrado && [[ "${I4_CAL_EXPR:-modelo}" == nao ]]; then registrar T-C2 AVISO "contrato ods.i4.facial_marker" "modo calibrado sem expressões (I4_CAL_EXPR=nao)"
   elif (( ${tf:-0} == 0 )); then registrar T-C2 AVISO "contrato ods.i4.facial_marker" "nenhum marcador novo (o NEUTRO não é publicado)"
   elif (( vf == tf )); then registrar T-C2 PASSOU "contrato ods.i4.facial_marker" "$vf de $tf válidas ($sf da sessão do teste)"
   else registrar T-C2 FALHOU "contrato ods.i4.facial_marker" "$vf de $tf válidas; 1º erro: $ef"; fi

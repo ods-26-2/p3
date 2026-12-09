@@ -13,7 +13,16 @@ de teste é o `INV2.mp4` da pasta da SIS-2 (`/home/sys2/SIS-2/videos`).
 > quadros) acabava com o sinal aberto (placa, 03/12: nenhum `ods.i4.sign`). O sinal fecha por "pessoa perdida"
 > (1,5 s) e termina no último quadro real. `I4_CAUDA_S=0` desliga.
 
-## 0. Atualização de 08/12/2026: I4 `4252c0a`, modo calibrado, imagem em duas partes (não rodada na placa)
+## 0. Atualização de 09/12/2026: I4 `b8b1ba0`, calibrado com expressões faciais (não rodada na placa)
+
+- `ao_vivo_calibrado_shm` com `--expr-model`/`--expr-rules`: `I4_CAL_EXPR=modelo` (padrão, `/models/$I4_EXPR_MODELO`
+  = `expression_model_v1.pt`, como o compose da INV-2), `regras` (`I4_EXPR_REGRAS`) ou `nao` (como o `4252c0a`).
+  Volta a publicar `ods.i4.facial_marker`. O `face_landmarker.task` é baixado na construção da imagem.
+  Requirements e Dockerfile iguais: a base `ods-i4-base:py311-1` vale; só a imagem do código é refeita.
+- T-C2: PASSOU com marcadores; AVISO sem marcador no vídeo ou com `I4_CAL_EXPR=nao`.
+- O texto abaixo (08/12) diz que o calibrado não publica `facial_marker`: valia até o `4252c0a`.
+
+## 0.1 Atualização de 08/12/2026: I4 `4252c0a`, modo calibrado, imagem em duas partes (não rodada na placa)
 
 - **I4 `4252c0a`** (05/12): calibrações da Giulia e do Hugo, `pipeline/live/ao_vivo_calibrado_shm.py` (o modo
   CALIBRADO, DTW com exemplos de cada pessoa, lendo o P4 pela memória compartilhada; é o que o perfil `jetson` da

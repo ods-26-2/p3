@@ -16,8 +16,22 @@ p4-sim ──INV2.mp4 (memória compartilhada P4R1)──> i4 ──ods.i4.sign 
 | Componente | Repositório e commit | Onde | Observação |
 |---|---|---|---|
 | A6 (APL-2) | `a6` `main` `9b6f0fa` (08/12; antes `534db9c`, `bc08735`, `f9bd2d8`) | `builds/a6` | Dockerfile da equipe, `--no-mock`, porta 8086; assina a trajetória do S6 |
-| S6 (INV-2) | `s6` `main` `1f71c26` (05/12; código da imagem = `d06db83`) | `builds/a6` | Dockerfile da equipe; grupo `S6-synthesis-jetson`; trajetória pelo Kafka |
-| I4 (INV-2) | `i4` `main` `4252c0a` (05/12; antes `d003f95`) | `builds/inf_i4` | imagem do P3 (`pyarrow==17.0.0`) em duas partes; **modo calibrado** (`I4_MODO`, usuários `hugo,lucas,giulia`) |
+| S6 (INV-2) | `s6` `main` `330d69b` (08/12; léxico `calibragem/`, 94 sinais; antes `1f71c26`) | `builds/a6` | Dockerfile da equipe; grupo `S6-synthesis-jetson`; trajetória pelo Kafka |
+| I4 (INV-2) | `i4` `main` `b8b1ba0` (08/12; calibrado com expressões; antes `4252c0a`, `d003f95`) | `builds/inf_i4` | imagem do P3 (`pyarrow==17.0.0`) em duas partes; **modo calibrado** (`I4_MODO`, usuários `hugo,lucas,giulia`) |
+
+## Atualização de 09/12/2026 (pedido do usuário; não rodada na placa)
+
+- **S6 `330d69b`:** o léxico passa a ser `calibragem/` (94 sinais das calibrações; `--lexicon-dir`
+  `S6_LEXICON_DIR=calibragem` no `a6.env`; o Dockerfile da INV-2 passou a copiar a pasta: imagem nova).
+  Conferido no notebook com o `load_lexicon` do S6: cobre **92 das 94** glosas do `lexicon_a6.json`; `E-MAIL`
+  (S6: `e_mail`) e `OSCELAR` (S6: `oscilar`) voltam em `unknown_signs` (grafia; recado à INV-2/APL-2). O
+  `./a6.sh verificar s6` lê esse léxico (V-S6L esperado AVISO com as duas).
+- **I4 `b8b1ba0`:** o modo calibrado ganha expressões faciais (`I4_CAL_EXPR=modelo|regras|nao`, padrão `modelo`
+  = `--expr-model /models/expression_model_v1.pt`, como o compose da INV-2) e **volta a publicar
+  `ods.i4.facial_marker`**. O detector de rosto do MediaPipe é baixado na construção da imagem (não na partida).
+  Base `py311-1` vale (requirements e Dockerfile iguais). Risco: o rosto é analisado a cada quadro, na CPU.
+- Esperado no `testar`: o mesmo de 08/12 (abaixo); T-I4 mostra também os `facial_marker`, e o T-C2 da `inf_i4`
+  passa a PASSOU quando houver marcadores (AVISO só com `I4_CAL_EXPR=nao` ou sem marcador no vídeo).
 
 ## Atualização de 08/12/2026 (pedido do usuário; não rodada na placa)
 
@@ -129,7 +143,7 @@ Rodar do worktree **`/opt/ods/p3-main`**, só com os scripts da build (sem `./od
 | T-A6V | PASSOU | a tela do A6 serve o vídeo `A6_VIDEO_PATH` |
 | T-A6P | AVISO com o P4 simulado | a tela sincronizada pela sessão do P4 real (o simulado não publica `ods.session.started`) |
 
-Esperado com o A6 `9b6f0fa`, o S6 `1f71c26`, o I4 `4252c0a` (calibrado) e o P4 simulado: **PASSOU 15, FALHOU 0,
+Esperado com o A6 `9b6f0fa`, o S6 `330d69b`, o I4 `b8b1ba0` (calibrado, com expressões) e o P4 simulado: **PASSOU 15, FALHOU 0,
 AVISO 1** (T-A6P). Se a pessoa do `INV2.mp4` não estiver entre as calibradas: **12/0/4** (T-I4, T-A6I, T-QW, T-A6P).
 T-QW também fica AVISO sem internet.
 

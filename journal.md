@@ -45,6 +45,12 @@ cada pedido** (o mais novo em cima em cada seção).
 
 ## 2. Pedidos do usuário (mais recentes primeiro)
 
+- **09/12 — Cadeia do A6 nos últimos commits do GitHub (não rodado na placa).** A6 `9b6f0fa` já era a `main`.
+  S6 `1f71c26` → **`330d69b`**: léxico `calibragem/` (94 sinais; `S6_LEXICON_DIR=calibragem` no compose; imagem
+  nova); cobre 92 das 94 glosas do A6 (`E-MAIL`/`e_mail` e `OSCELAR`/`oscilar` por grafia: recado). I4 `4252c0a`
+  → **`b8b1ba0`**: calibrado com expressões faciais (`I4_CAL_EXPR`, padrão `modelo`), volta a publicar
+  `ods.i4.facial_marker`; detector de rosto baixado na construção; base `py311-1` vale. `verificar_s6.py` lê o
+  léxico novo (corrigida a leitura dos nomes sem hífen). Notebook: `bash -n`, YAML, `pyflakes`, léxico real.
 - **09/12 — Cadeia do A6 só no Kafka da placa (nunca o da nuvem).** Análise: compose, `.env` e scripts já
   usavam `172.18.4.56:9093`; os riscos eram o `.local.env` (o exemplo da `inf_i4` oferecia a nuvem) e os padrões
   das equipes, que caem na nuvem quando falta a variável (`ods_bus` do I4/S6: `DEFAULT_BOOTSTRAP` 34.66…; `ENV` do
@@ -411,6 +417,7 @@ Tabela completa, com solução sugerida: [`situacao_componentes.md`](situacao_co
 
 ## 8. Histórico deste arquivo
 
+- **09/12/2026 (2):** cadeia do A6 no S6 `330d69b` (léxico de 94) e no I4 `b8b1ba0` (calibrado com expressões).
 - **09/12/2026:** cadeia do A6 travada no Kafka da placa (guarda no `a6.sh`/`inf_i4.sh`, broker explícito nos testes).
 - **08/12/2026 (4):** evidência trazida pelo usuário: `./a6.sh testar` de **04/12 09:51** (placa, Kafka da placa; A6 `534db9c`, S6 `6cac9d6`, I4 `d003f95` modelo geral) **PASSOU 12, FALHOU 0, AVISO 3** (T-A6M tela com o S6 simulado; T-A6P P4 simulado sem `ods.session.started`; T-QW nenhuma frase fechada). Cadeia inteira: P4 simulado (6856 quadros do `INV2.mp4` + 90 pretos) → I4 (32 sinais, 129 marcadores; quase tudo `DESCONHECIDO`, 1 `AMARELO` 0,81) → A6 (32 recebidos, 0 descartados); A6 → S6 real (257 quadros) → A6, trajetória real copiada (T-A6T). É a versão de 04/12, não a de 08/12 (A6 `9b6f0fa`, S6 `1f71c26`, I4 `4252c0a` calibrado), ainda não rodada. Arquivo: `validacao/a6/evidencias/aceite-a6-20261204-095125.txt`.
 - **08/12/2026 (3):** placa: `inf_a8` de pé no I7 `d7e39ed` (imagem já existia), `source_id` `12312312312312/cam-entrada`, Kafka da nuvem; log: `[MOSAICOS] envio ao A8 ligado` e `Mosaicos enviados ao A8: 9 (falhas: 0, descartados: 0)` em cada volta. Falta o `./inf_a8.sh testar` e conferir o Relatório/Estatísticas no A8 da nuvem (VER-5).

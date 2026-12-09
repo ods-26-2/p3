@@ -95,7 +95,7 @@ services:
     restart: unless-stopped
     # O comando do compose da INV-2, com o grupo da placa
     command: ["python", "-u", "bus_service.py",
-              "--lexicon-dir", "lexicon_parquet",
+              "--lexicon-dir", "${S6_LEXICON_DIR:-calibragem}",
               "--lexicon-version", "${S6_LEXICON_VERSION:-lexicon-a6-1.3}",
               "--group-id", "${S6_GROUP_ID:-S6-synthesis-jetson}"]
     environment:

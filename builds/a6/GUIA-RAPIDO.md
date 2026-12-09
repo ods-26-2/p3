@@ -44,7 +44,7 @@ A6 sincroniza pela sessão dele; `./a6.sh p4 parar` para (em laço, chegam sinai
 ./a6.sh repos           # testes das equipes (S6, A6, I4) → resultados/repos-a6-*.txt
 ```
 
-Esperado no `testar` (A6 `9b6f0fa`, S6 `1f71c26`, I4 `4252c0a` calibrado, P4 simulado): **PASSOU 15, FALHOU 0,
+Esperado no `testar` (A6 `9b6f0fa`, S6 `330d69b` com léxico de 94 sinais, I4 `b8b1ba0` calibrado com expressões, P4 simulado): **PASSOU 15, FALHOU 0,
 AVISO 1** (T-A6P); **12/0/4** se a pessoa do vídeo não estiver calibrada (T-I4, T-A6I e T-QW em AVISO). Ainda não
 rodado na placa. Última execução: 11/0/1 em 03/12.
 
