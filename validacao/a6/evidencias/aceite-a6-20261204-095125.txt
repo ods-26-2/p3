@@ -1,0 +1,41 @@
+Teste de aceitação da build a6 — 2026-12-04 09:56:32 — ods-pc
+Kafka: 172.18.4.56:9093 · A6 534db9c, S6 6cac9d6, I4 d003f95 (inf_i4) · texto "o aluno foi ao banco" · vídeo INV2.mp4, fonte do I4 sim · tela /videos/INV2.mp4 · desde 2026-12-04T12:51:25Z
+Memória disponível: 2262 MB → 2158 MB
+
+T-A6C  PASSOU  A6 e S6 contínuos, sem reinício              running; RestartCount a6 0, s6 0
+T-A6W  PASSOU  tradutor no ar, léxico carregado              HTTP 200 em :8086; 100 sinais no léxico
+T-GRP  PASSOU  consumidores do A6 e do S6 no broker           A6-libras-correcao 1, S6-synthesis-jetson 1 membro(s)
+T-A6S  PASSOU  A6 publicou o comando ao S6                    e27e0981-e80c-41b7-bba4-a8c86cee9c8c · glosas ALUNO BANCO · producer A6
+T-S6   PASSOU  S6 real respondeu (correlation_id, contrato)   s6://trajectories/5443baeaadbb.json · 257 quadros · desconhecidas: -
+T-A6R  PASSOU  A6 consumiu a resposta do S6 real              log do A6: Trajetória: s6://trajectories/5443baeaadbb.json
+T-A6T  PASSOU  A6 pegou a trajetória do S6 real              /app/avatar/entry/5443baeaadbb.json = /data/trajectories/5443baeaadbb.json (volume s6-trajetorias)
+T-A6M  AVISO   a tela mostra a trajetória do S6 real         a tela usou o S6 SIMULADO do A6 (s6://trajectories/traj_83a80ec5d1.json); real: s6://trajectories/5443baeaadbb.json (defeito do A6)
+T-P4S  PASSOU  P4 simulado tocou o vídeo                     [P4-sim] fim de INV2.mp4: 6946 quadros publicados (6856 do vídeo + 90 pretos de cauda; sessão 146f
+T-I4   PASSOU  I4 publicou sinais do vídeo                   32 ods.i4.sign, 129 ods.i4.facial_marker
+T-A6I  PASSOU  A6 recebeu os sinais do I4                     32 sinal(is) no log do A6
+T-A6D  PASSOU  A6 não descartou mensagens                    0 'mensagem descartada'
+T-A6V  PASSOU  tela do A6 serve o vídeo (A6_VIDEO_PATH)      INV2.mp4-13907548 em /videos/INV2.mp4; /video/arquivo HTTP 206
+T-A6P  AVISO   tela sincronizada pela sessão do P4           P4 simulado: não publica ods.session.started (a tela toca em laço, sem sincronia; ver I4_FONTE=p4)
+T-QW   AVISO   frase em português (API Qwen3)                nenhuma frase fechada no teste
+
+Sinais que o A6 recebeu do I4 (o texto depende do modelo geral do I4, que acerta pouco ao vivo):
+  Glosa recebida: 'DESCONHECIDO' (conf=0.11) | Contexto atual: ['DESCONHECIDO']
+  Glosa recebida: 'DESCONHECIDO' (conf=0.11) | Contexto atual: ['DESCONHECIDO', 'DESCONHECIDO']
+  Glosa recebida: 'AMARELO' (conf=0.81) | Contexto atual: ['DESCONHECIDO', 'DESCONHECIDO', 'AMARELO']
+  Glosa recebida: 'DESCONHECIDO' (conf=0.05) | Contexto atual: ['DESCONHECIDO', 'DESCONHECIDO', 'AMARELO', 'DESCONHECIDO']
+  Glosa recebida: 'DESCONHECIDO' (conf=0.08) | Contexto atual: ['DESCONHECIDO', 'DESCONHECIDO', 'AMARELO', 'DESCONHECIDO', 'DESCONHECIDO']
+  Glosa recebida: 'DESCONHECIDO' (conf=0.15) | Contexto atual: ['DESCONHECIDO', 'DESCONHECIDO', 'AMARELO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO']
+  Glosa recebida: 'DESCONHECIDO' (conf=0.11) | Contexto atual: ['DESCONHECIDO', 'DESCONHECIDO', 'AMARELO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO']
+  Glosa recebida: 'DESCONHECIDO' (conf=0.04) | Contexto atual: ['DESCONHECIDO', 'DESCONHECIDO', 'AMARELO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO']
+  Glosa recebida: 'DESCONHECIDO' (conf=0.18) | Contexto atual: ['DESCONHECIDO', 'DESCONHECIDO', 'AMARELO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO']
+  Glosa recebida: 'DESCONHECIDO' (conf=0.11) | Contexto atual: ['DESCONHECIDO', 'DESCONHECIDO', 'AMARELO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO']
+  Glosa recebida: 'DESCONHECIDO' (conf=0.11) | Contexto atual: ['DESCONHECIDO', 'DESCONHECIDO', 'AMARELO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO']
+  Glosa recebida: 'DESCONHECIDO' (conf=0.09) | Contexto atual: ['DESCONHECIDO', 'DESCONHECIDO', 'AMARELO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO']
+  Glosa recebida: 'DESCONHECIDO' (conf=0.03) | Contexto atual: ['DESCONHECIDO', 'DESCONHECIDO', 'AMARELO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO']
+  Glosa recebida: 'DESCONHECIDO' (conf=0.18) | Contexto atual: ['DESCONHECIDO', 'DESCONHECIDO', 'AMARELO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO']
+  Glosa recebida: 'DESCONHECIDO' (conf=0.04) | Contexto atual: ['DESCONHECIDO', 'DESCONHECIDO', 'AMARELO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO']
+  Glosa recebida: 'DESCONHECIDO' (conf=0.28) | Contexto atual: ['DESCONHECIDO', 'DESCONHECIDO', 'AMARELO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO']
+  Glosa recebida: 'DESCONHECIDO' (conf=0.11) | Contexto atual: ['DESCONHECIDO', 'DESCONHECIDO', 'AMARELO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO']
+  Glosa recebida: 'DESCONHECIDO' (conf=0.08) | Contexto atual: ['DESCONHECIDO', 'DESCONHECIDO', 'AMARELO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO']
+  Glosa recebida: 'DESCONHECIDO' (conf=0.07) | Contexto atual: ['DESCONHECIDO', 'DESCONHECIDO', 'AMARELO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO']
+  Glosa recebida: 'DESCONHECIDO' (conf=0.08) | Contexto atual: ['DESCONHECIDO', 'DESCONHECIDO', 'AMARELO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO']
